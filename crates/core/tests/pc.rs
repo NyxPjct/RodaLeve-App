@@ -98,3 +98,39 @@ fn very_old_processor_holds_back_a_good_card() {
     pc.threads = 2;
     assert_eq!(judge(GameId::FiveM, &pc).rating, Rating::Poor);
 }
+
+#[test]
+fn memory_alone_does_not_make_a_card_fast() {
+    for card in ["Radeon RX 580 Series", "AMD Radeon R9 390 Series"] {
+        let verdict = judge(GameId::Hogwarts, &pc(16_300, card, 8_100));
+        assert_eq!(verdict.rating, Rating::Fair, "{card}");
+        assert!(
+            verdict
+                .reasons
+                .iter()
+                .any(|r| r.contains("abaixo da recomendada"))
+        );
+        assert_eq!(
+            judge(GameId::FiveM, &pc(16_300, card, 8_100)).rating,
+            Rating::Good
+        );
+    }
+}
+
+#[test]
+fn good_cards_from_old_families_are_not_called_basic() {
+    for card in ["AMD Radeon HD 7800 Series", "AMD Radeon R7 370 Series"] {
+        assert_eq!(
+            judge(GameId::GtaV, &pc(8_100, card, 2_000)).rating,
+            Rating::Good,
+            "{card}"
+        );
+    }
+    for card in ["AMD Radeon HD 5450", "AMD Radeon R7 240"] {
+        assert_eq!(
+            judge(GameId::GtaV, &pc(8_100, card, 2_000)).rating,
+            Rating::Poor,
+            "{card}"
+        );
+    }
+}

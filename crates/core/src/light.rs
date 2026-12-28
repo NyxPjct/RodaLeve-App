@@ -6,7 +6,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -16,6 +17,17 @@ pub enum LightError {
     NeverOpened,
     #[error("O modo leve não está instalado neste jogo.")]
     NotApplied,
+    #[error("Não achei nada para aliviar: o jogo já está tão leve quanto este nível.")]
+    NothingToChange,
+    #[error(
+        "Não achei o arquivo de configurações deste jogo. O original continua guardado. Abra o jogo uma vez, feche e tente de novo."
+    )]
+    FileGone,
+    #[error(
+        "O registro deste jogo estragou, então não mexi em nada. O arquivo original está guardado em {}.",
+        .0.display()
+    )]
+    BrokenRecord(PathBuf),
     #[error(
         "O arquivo {} está marcado como somente leitura. Desmarque essa opção nas propriedades dele e tente de novo.",
         .0.display()
@@ -31,19 +43,27 @@ type Result<T> = std::result::Result<T, LightError>;
 #[derive(Serialize, Deserialize)]
 struct Record {
     level: Level,
+    /// Na ordem de [`GameId::files`]. Sem caminhos, porque a pasta pode mudar de lugar.
     files: Vec<FileRecord>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct FileRecord {
-    path: PathBuf,
     /// Conteúdo antes do modo leve. `None`: o arquivo não existia.
     original: Option<Vec<u8>>,
-    changed: Vec<u8>,
+    current: Change,
+    /// Nível anterior, só enquanto uma troca não termina.
+    earlier: Option<Change>,
+}
+
+/// O que o modo leve gravou em um arquivo.
+#[derive(Clone, Serialize, Deserialize)]
+struct Change {
+    content: Vec<u8>,
     items: Vec<Item>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Item {
     section: String,
     key: String,
@@ -77,12 +97,18 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".rodaleve");
     let beside = PathBuf::from(beside);
-    fs::write(&beside, bytes)
-        .and_then(|()| fs::rename(&beside, path))
-        .map_err(|error| {
-            let _ = fs::remove_file(&beside);
-            at(path)(error)
-        })
+    let save = || {
+        let mut file = fs::File::create(&beside)?;
+        file.write_all(bytes)?;
+        // Sem isto, uma queda de luz pode deixar o arquivo trocado e vazio.
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&beside, path)
+    };
+    save().map_err(|error| {
+        let _ = fs::remove_file(&beside);
+        at(path)(error)
+    })
 }
 
 fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
@@ -103,25 +129,43 @@ fn check_writable(path: &Path) -> Result<()> {
 }
 
 impl FileRecord {
+    fn changes(&self) -> impl Iterator<Item = &Change> {
+        std::iter::once(&self.current).chain(&self.earlier)
+    }
+
     /// Como o arquivo fica sem o modo leve, partindo do que está no disco.
-    fn reverted(&self, now: Option<Vec<u8>>, format: Format) -> Option<Vec<u8>> {
-        let now = now?;
-        if now == self.changed || self.original.as_ref() == Some(&now) {
+    fn reverted(&self, now: Option<&[u8]>, format: Format) -> Option<Vec<u8>> {
+        let Some(now) = now else {
+            return self.original.clone();
+        };
+        if self.original.as_deref() == Some(now) || self.changes().any(|c| c.content == now) {
             return self.original.clone();
         }
         // O jogo ou a pessoa regravou o arquivo: volta só o que o modo leve mudou.
-        let mut text = Text::from_bytes(&now);
-        for item in &self.items {
-            match &item.old {
-                Some(old) => {
+        let mut text = Text::from_bytes(now);
+        for item in self.changes().flat_map(|change| &change.items) {
+            match (&item.old, format) {
+                (Some(old), Format::Ini) => {
+                    edit::set_or_add(&mut text.text, &item.section, &item.key, old);
+                }
+                (Some(old), Format::Gta) => {
                     edit::set(&mut text.text, format, &item.section, &item.key, old);
                 }
-                None => edit::remove(&mut text.text, &item.section, &item.key),
+                (None, _) => edit::remove(&mut text.text, &item.section, &item.key),
             }
         }
         let emptied = self.original.is_none() && text.text.trim().is_empty();
         (!emptied).then(|| text.to_bytes())
     }
+}
+
+/// Uma troca de nível já registrada, mas ainda não gravada no jogo.
+struct Prepared {
+    files: Vec<SettingsFile>,
+    /// Conteúdo de cada arquivo antes da troca.
+    before: Vec<Option<Vec<u8>>>,
+    record: Record,
+    previous: Option<Vec<u8>>,
 }
 
 impl Light {
@@ -130,22 +174,35 @@ impl Light {
     }
 
     fn record_path(&self, game: GameId) -> PathBuf {
-        let name = match game {
-            GameId::GtaV => "gta-v",
-            GameId::FiveM => "fivem",
-            GameId::Hogwarts => "hogwarts",
-        };
-        self.data.join(format!("modo-leve-{name}.json"))
+        self.data.join(format!("modo-leve-{}.json", game.key()))
+    }
+
+    /// Cópias dos originais fora do registro, para o caso de ele estragar.
+    fn copies(&self) -> PathBuf {
+        self.data.join("originais")
     }
 
     fn record(&self, game: GameId) -> Result<Option<Record>> {
-        let path = self.record_path(game);
-        let Some(bytes) = read(&path)? else {
+        let Some(bytes) = read(&self.record_path(game))? else {
             return Ok(None);
         };
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| at(&path)(error.into()))
+        let record: Option<Record> = serde_json::from_slice(&bytes)
+            .inspect_err(|error| tracing::warn!("registro ilegível: {error}"))
+            .ok();
+        match record {
+            Some(record) if record.files.len() == game.files(&self.folders).len() => {
+                Ok(Some(record))
+            }
+            _ => Err(LightError::BrokenRecord(self.copies())),
+        }
+    }
+
+    fn save_record(&self, game: GameId, record: &Record) -> Result<()> {
+        let path = self.record_path(game);
+        write(
+            &path,
+            &serde_json::to_vec(record).map_err(|error| at(&path)(error.into()))?,
+        )
     }
 
     /// O jogo já foi aberto neste PC?
@@ -165,7 +222,11 @@ impl Light {
             return Ok(false);
         };
         for (file, settings) in record.files.iter().zip(game.files(&self.folders)) {
-            let Some(now) = read(&file.path)? else {
+            let items = &file.current.items;
+            if items.is_empty() {
+                continue;
+            }
+            let Some(now) = read(&settings.path)? else {
                 return Ok(false);
             };
             let text = Text::from_bytes(&now).text;
@@ -173,33 +234,15 @@ impl Light {
                 edit::get(&text, settings.format, &item.section, &item.key)
                     .is_some_and(|value| same(&value, &item.new))
             };
-            if !file.items.iter().all(kept) {
+            if !items.iter().all(kept) {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 
-    /// Conteúdo de cada arquivo sem o modo leve.
-    fn without_light(
-        &self,
-        record: Option<&Record>,
-        files: &[SettingsFile],
-    ) -> Result<Vec<Option<Vec<u8>>>> {
-        files
-            .iter()
-            .map(|file| {
-                let now = read(&file.path)?;
-                let known = record.and_then(|r| r.files.iter().find(|f| f.path == file.path));
-                Ok(match known {
-                    Some(known) => known.reverted(now, file.format),
-                    None => now,
-                })
-            })
-            .collect()
-    }
-
-    pub fn apply(&self, game: GameId, level: Level, vram_gb: Option<u32>) -> Result<()> {
+    /// Calcula a troca e guarda tudo o que é preciso para desfazer, sem tocar no jogo.
+    fn prepare(&self, game: GameId, level: Level, vram_gb: Option<u32>) -> Result<Prepared> {
         let files = game.files(&self.folders);
         if !self.is_found(game) {
             return Err(LightError::NeverOpened);
@@ -207,15 +250,29 @@ impl Light {
         for file in &files {
             check_writable(&file.path)?;
         }
-        let previous = self.record(game)?;
-        let originals = self.without_light(previous.as_ref(), &files)?;
+        let known = self.record(game)?;
+        let previous = read(&self.record_path(game))?;
+        let before = files
+            .iter()
+            .map(|file| read(&file.path))
+            .collect::<Result<Vec<_>>>()?;
+        let originals: Vec<Option<Vec<u8>>> = match &known {
+            Some(record) => record
+                .files
+                .iter()
+                .zip(&before)
+                .zip(&files)
+                .map(|((file, now), settings)| file.reverted(now.as_deref(), settings.format))
+                .collect(),
+            None => before.clone(),
+        };
+
         let mut texts: Vec<Text> = originals
             .iter()
             .map(|bytes| Text::from_bytes(bytes.as_deref().unwrap_or_default()))
             .collect();
         let current: Vec<&str> = texts.iter().map(|text| text.text.as_str()).collect();
         let tweaks = game.tweaks(level, vram_gb, &current);
-
         let mut items: Vec<Vec<Item>> = files.iter().map(|_| Vec::new()).collect();
         for tweak in tweaks {
             let file = &files[tweak.file];
@@ -240,69 +297,115 @@ impl Light {
                 old,
             });
         }
+        // Se nem o arquivo do próprio jogo mudou, ele já é leve ou não foi reconhecido.
+        if files
+            .iter()
+            .zip(&items)
+            .all(|(file, items)| !file.required || items.is_empty())
+        {
+            return Err(LightError::NothingToChange);
+        }
 
+        fs::create_dir_all(self.copies()).map_err(at(&self.copies()))?;
+        for (file, original) in files.iter().zip(&originals) {
+            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            put(
+                &self.copies().join(format!("{}-{name}", game.key())),
+                original.as_deref(),
+            )?;
+        }
+        let mut earlier = known
+            .map(|record| record.files)
+            .unwrap_or_default()
+            .into_iter();
         let record = Record {
             level,
-            files: files
-                .iter()
-                .zip(originals)
+            files: originals
+                .into_iter()
                 .zip(texts)
                 .zip(items)
-                .map(|(((file, original), text), items)| FileRecord {
-                    path: file.path.clone(),
+                .map(|((original, text), items)| FileRecord {
                     original,
-                    changed: text.to_bytes(),
-                    items,
+                    current: Change {
+                        content: text.to_bytes(),
+                        items,
+                    },
+                    earlier: earlier.next().map(|file| file.current),
                 })
                 .collect(),
         };
-        let path = self.record_path(game);
-        fs::create_dir_all(&self.data).map_err(at(&self.data))?;
-        write(
-            &path,
-            &serde_json::to_vec(&record).map_err(|e| at(&path)(e.into()))?,
-        )?;
+        self.save_record(game, &record)?;
+        Ok(Prepared {
+            files,
+            before,
+            record,
+            previous,
+        })
+    }
 
-        for (done, file) in record.files.iter().enumerate() {
-            if let Err(error) = write(&file.path, &file.changed) {
-                self.roll_back(game, &record.files[..done]);
+    pub fn apply(&self, game: GameId, level: Level, vram_gb: Option<u32>) -> Result<()> {
+        let mut prepared = self.prepare(game, level, vram_gb)?;
+        for (index, (settings, file)) in prepared
+            .files
+            .iter()
+            .zip(&prepared.record.files)
+            .enumerate()
+        {
+            if file.current.items.is_empty() && prepared.before[index] == file.original {
+                continue;
+            }
+            if let Err(error) = write(&settings.path, &file.current.content) {
+                self.roll_back(game, &prepared, index);
                 return Err(error);
             }
+        }
+        // Terminou: o nível anterior não é mais necessário. Se esta gravação falhar,
+        // o registro que ficou tem tudo o que o desfazer precisa, e mais.
+        for file in &mut prepared.record.files {
+            file.earlier = None;
+        }
+        if let Err(error) = self.save_record(game, &prepared.record) {
+            tracing::warn!("registro não enxugado: {error}");
         }
         Ok(())
     }
 
-    /// Uma gravação falhou: devolve os arquivos já trocados. Se nem isso der,
-    /// o registro fica para a pessoa poder desfazer depois.
-    fn roll_back(&self, game: GameId, written: &[FileRecord]) {
-        let restored = written.iter().all(|file| {
-            put(&file.path, file.original.as_deref())
-                .inspect_err(|error| tracing::warn!("não voltou ao original: {error}"))
-                .is_ok()
-        });
-        if restored {
-            let _ = fs::remove_file(self.record_path(game));
+    /// Uma gravação falhou: volta ao que era antes da troca. Se nem isso der, fica o
+    /// registro completo, que sabe desfazer os dois níveis.
+    fn roll_back(&self, game: GameId, prepared: &Prepared, written: usize) {
+        let restored = prepared
+            .files
+            .iter()
+            .zip(&prepared.before)
+            .take(written)
+            .all(|(settings, before)| {
+                put(&settings.path, before.as_deref())
+                    .inspect_err(|error| tracing::warn!("não voltou ao que era: {error}"))
+                    .is_ok()
+            });
+        if restored && let Err(error) = put(&self.record_path(game), prepared.previous.as_deref()) {
+            tracing::warn!("registro anterior não voltou: {error}");
         }
     }
 
     pub fn undo(&self, game: GameId) -> Result<()> {
         let record = self.record(game)?.ok_or(LightError::NotApplied)?;
-        for file in &record.files {
-            check_writable(&file.path)?;
+        // Jogo desinstalado ou pasta que mudou: não dá para saber, então nada é esquecido.
+        if !self.is_found(game) {
+            return Err(LightError::FileGone);
         }
         let files = game.files(&self.folders);
+        for file in &files {
+            check_writable(&file.path)?;
+        }
         for (file, settings) in record.files.iter().zip(&files) {
-            // Jogo desinstalado: não há o que devolver.
-            let Some(now) = read(&file.path)? else {
-                continue;
-            };
-            let reverted = file.reverted(Some(now.clone()), settings.format);
-            if reverted.as_ref() != Some(&now) {
-                put(&file.path, reverted.as_deref())?;
+            let now = read(&settings.path)?;
+            let reverted = file.reverted(now.as_deref(), settings.format);
+            if reverted != now {
+                put(&settings.path, reverted.as_deref())?;
             }
         }
-        let path = self.record_path(game);
-        fs::remove_file(&path).map_err(at(&path))
+        put(&self.record_path(game), None)
     }
 }
 
@@ -311,5 +414,50 @@ fn same(a: &str, b: &str) -> bool {
     match (a.parse::<f64>(), b.parse::<f64>()) {
         (Ok(a), Ok(b)) => (a - b).abs() < 1e-6,
         _ => a.eq_ignore_ascii_case(b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GTA: &[u8] = include_bytes!("../tests/dados/gta5_settings.xml");
+
+    /// O PC desligou depois de registrar a troca e antes de gravar no jogo. O jogo ainda
+    /// mexeu no arquivo depois, então o desfazer vai item por item.
+    #[test]
+    fn crash_in_the_middle_of_a_level_change_can_be_undone() {
+        for (first, second) in [
+            (Level::Lightest, Level::Light),
+            (Level::Light, Level::Lightest),
+        ] {
+            for touched in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let roaming = dir.path().join("Roaming");
+                let file = roaming.join("CitizenFX/gta5_settings.xml");
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, GTA).unwrap();
+                let folders = Folders {
+                    documents: dir.path().join("a"),
+                    local: dir.path().join("b"),
+                    roaming,
+                };
+                let light = Light::new(folders, dir.path().join("dados"));
+                light.apply(GameId::FiveM, first, None).unwrap();
+                light.prepare(GameId::FiveM, second, None).unwrap();
+
+                let mut expected = String::from_utf8(GTA.to_vec()).unwrap();
+                if touched {
+                    let volume = |text: &str| {
+                        text.replace("<Audio3d value=\"false\"", "<Audio3d value=\"true\"")
+                    };
+                    let now = fs::read_to_string(&file).unwrap();
+                    fs::write(&file, volume(&now)).unwrap();
+                    expected = volume(&expected);
+                }
+                light.undo(GameId::FiveM).unwrap();
+                assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+            }
+        }
     }
 }

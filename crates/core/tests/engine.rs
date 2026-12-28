@@ -129,7 +129,8 @@ fn measures_only_the_game_window_and_remembers_the_level() {
     assert!(home.engine.to_measure(GameId::FiveM).is_err());
     home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
     let target = home.engine.to_measure(GameId::FiveM).unwrap();
-    assert_eq!((target.process, target.level), (7, None));
+    assert_eq!(target.programs, ["FiveM_b3258_GTAProcess.exe"]);
+    assert_eq!(target.level, None);
     home.engine
         .record(
             &target,
@@ -184,4 +185,21 @@ fn unknown_pc_still_installs() {
     let view = engine.view().unwrap();
     assert!(view.pc.is_none() && view.games[0].verdict.is_none());
     engine.install(GameId::FiveM, Level::Lighter).unwrap();
+}
+
+#[test]
+fn a_broken_record_only_blocks_its_own_game() {
+    let home = home();
+    fs::create_dir_all(home.dir.path().join("dados")).unwrap();
+    fs::write(home.dir.path().join("dados/modo-leve-fivem.json"), "{").unwrap();
+    let view = home.engine.view().unwrap();
+    assert_eq!(view.games.len(), 3);
+    assert!(
+        view.games[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("originais")
+    );
+    assert_eq!(view.games[1].problem, None);
 }

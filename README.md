@@ -5,7 +5,7 @@ modo leve no jogo com um clique e desfaz com outro.
 
 | Jogo | O que o RodaLeve faz | Servidores |
 |---|---|---|
-| FiveM | Muda as configurações do FiveM | Vale em todos |
+| FiveM | Muda as configurações do FiveM | Deve valer em todos, ainda não testado |
 | GTA V (Legacy) | Muda as configurações do GTA V | GTA V normal |
 | Hogwarts Legacy | Muda as configurações do jogo | Deve valer no ArcaneMP, ainda não testado |
 | Outros jogos | Amplia uma janela pequena, com o [Magpie](https://github.com/Blinue/Magpie) | |
@@ -21,8 +21,10 @@ O GTA V Enhanced ainda não é compatível.
 
 ## O que ele muda no seu PC
 
-Só os arquivos de configuração gráfica que o próprio jogo cria na pasta do seu usuário. Ele guarda uma
-cópia antes de mexer. Não altera os arquivos do jogo nem entra nele enquanto roda.
+Só os arquivos de configuração do jogo na pasta do seu usuário. No Hogwarts Legacy, ele também cria o
+`Engine.ini` se não existir. Ele guarda uma cópia antes de mexer, em
+`%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. Não altera os arquivos do jogo nem entra nele
+enquanto roda.
 
 Antes de desinstalar o RodaLeve, clique em **Desfazer tudo** em cada jogo.
 

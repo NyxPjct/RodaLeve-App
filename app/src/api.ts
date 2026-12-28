@@ -17,6 +17,8 @@ export type Game = {
   holds: boolean;
   measures: { without: Fps | null; with: Fps | null; level: Level | null };
   gain: number | null;
+  /** Algo impede de mexer neste jogo. */
+  problem: string | null;
 };
 export type Pc = { ram_gb: number; cpu: string; gpu: string | null; vram_gb: number | null };
 export type View = { pc: Pc | null; games: Game[] };

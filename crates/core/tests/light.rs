@@ -272,15 +272,207 @@ fn read_only_file_is_explained_and_nothing_changes() {
     assert_eq!(pc.light.level(GameId::Hogwarts).unwrap(), None);
 }
 
+/// Arquivo sumido pode ser jogo desinstalado ou pasta que mudou: o original não é jogado fora.
 #[test]
-fn undo_after_the_game_was_uninstalled_only_forgets() {
+fn undo_without_the_file_keeps_the_original() {
     let pc = pc();
     let file = pc.fivem();
     pc.light.apply(GameId::FiveM, Level::Light, None).unwrap();
+    let light = fs::read(&file).unwrap();
     fs::remove_file(&file).unwrap();
+    let error = pc.light.undo(GameId::FiveM).unwrap_err();
+    assert!(error.to_string().contains("continua guardado"), "{error}");
+    fs::write(&file, light).unwrap();
     pc.light.undo(GameId::FiveM).unwrap();
-    assert!(!file.exists());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+}
+
+/// O OneDrive passou a guardar a pasta Documentos.
+#[test]
+fn moved_documents_folder_still_undoes() {
+    for reinstall in [false, true] {
+        let pc = pc();
+        let old = pc.put("Documentos/Rockstar Games/GTA V/settings.xml", GTA);
+        pc.light.apply(GameId::GtaV, Level::Lightest, None).unwrap();
+        let new = pc.put(
+            "OneDrive/Documentos/Rockstar Games/GTA V/settings.xml",
+            &fs::read(&old).unwrap(),
+        );
+        fs::remove_file(&old).unwrap();
+        let at = |name: &str| pc.dir.path().join(name);
+        let folders = Folders {
+            documents: at("OneDrive/Documentos"),
+            roaming: at("Roaming"),
+            local: at("Local"),
+        };
+        let light = Light::new(folders, at("dados"));
+        assert!(light.holds(GameId::GtaV).unwrap());
+        if reinstall {
+            light.apply(GameId::GtaV, Level::Light, None).unwrap();
+        }
+        light.undo(GameId::GtaV).unwrap();
+        assert_eq!(fs::read(&new).unwrap(), GTA);
+    }
+}
+
+/// Impede a gravação de um arquivo, como faz um antivírus que o segura.
+fn block(path: &Path) -> PathBuf {
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".rodaleve");
+    let beside = PathBuf::from(beside);
+    fs::create_dir(&beside).unwrap();
+    beside
+}
+
+#[test]
+fn failed_level_change_can_still_be_undone() {
+    for blocked in [0, 1] {
+        let pc = pc();
+        let (user, engine) = pc.hogwarts();
+        pc.light
+            .apply(GameId::Hogwarts, Level::Lightest, None)
+            .unwrap();
+        let before = (fs::read(&user).unwrap(), fs::read(&engine).unwrap());
+        let beside = block([&user, &engine][blocked]);
+        assert!(
+            pc.light
+                .apply(GameId::Hogwarts, Level::Light, None)
+                .is_err()
+        );
+        assert_eq!(
+            (fs::read(&user).unwrap(), fs::read(&engine).unwrap()),
+            before
+        );
+        assert_eq!(
+            pc.light.level(GameId::Hogwarts).unwrap(),
+            Some(Level::Lightest)
+        );
+        fs::remove_dir(beside).unwrap();
+        pc.light.undo(GameId::Hogwarts).unwrap();
+        assert_eq!(fs::read(&user).unwrap(), HOGWARTS);
+        assert!(!engine.exists());
+    }
+}
+
+#[test]
+fn failed_first_install_leaves_nothing_behind() {
+    let pc = pc();
+    let (user, engine) = pc.hogwarts();
+    let beside = block(&engine);
+    assert!(
+        pc.light
+            .apply(GameId::Hogwarts, Level::Light, None)
+            .is_err()
+    );
+    assert_eq!(fs::read(&user).unwrap(), HOGWARTS);
+    assert!(!engine.exists());
+    assert_eq!(pc.light.level(GameId::Hogwarts).unwrap(), None);
+    fs::remove_dir(beside).unwrap();
+}
+
+#[test]
+fn broken_record_points_to_the_saved_original() {
+    let pc = pc();
+    let file = pc.fivem();
+    pc.light.apply(GameId::FiveM, Level::Light, None).unwrap();
+    let copy = pc
+        .dir
+        .path()
+        .join("dados/originais/fivem-gta5_settings.xml");
+    assert_eq!(fs::read(&copy).unwrap(), GTA);
+    fs::write(pc.dir.path().join("dados/modo-leve-fivem.json"), [0; 40]).unwrap();
+    for error in [
+        pc.light.undo(GameId::FiveM).unwrap_err(),
+        pc.light
+            .apply(GameId::FiveM, Level::Lightest, None)
+            .unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("originais"), "{error}");
+    }
+    assert_eq!(fs::read(&copy).unwrap(), GTA);
+    assert!(file.exists());
+}
+
+#[test]
+fn hogwarts_never_gets_heavier() {
+    let pc = pc();
+    let (user, engine) = pc.hogwarts();
+    let lighter = "[SystemSettings]\r\nr.Shadow.MaxCSMResolution=256\r\nr.ViewDistanceScale=0.4\r\nfoliage.DensityScale=0\r\ngrass.DensityScale=0\r\nr.Streaming.PoolSize=700\r\n";
+    let phoenix = "/Script/Phoenix.PhoenixGameSettings";
+    for level in [Level::Light, Level::Lighter, Level::Lightest] {
+        for mode in [
+            "DLSS_Performance",
+            "DLSS_UltraPerformance",
+            "AMD_FSR2_Performance",
+        ] {
+            let settings = String::from_utf8_lossy(HOGWARTS).replace("AMD_FSR2_Quality", mode);
+            fs::write(&user, settings).unwrap();
+            fs::write(&engine, lighter).unwrap();
+            pc.light.apply(GameId::Hogwarts, level, Some(2)).unwrap();
+            assert_eq!(ini(&user, phoenix, "UpscaleMode").unwrap(), mode);
+            for (key, value) in [
+                ("r.Shadow.MaxCSMResolution", "256"),
+                ("r.ViewDistanceScale", "0.4"),
+                ("foliage.DensityScale", "0"),
+                ("grass.DensityScale", "0"),
+                ("r.Streaming.PoolSize", "700"),
+            ] {
+                assert_eq!(ini(&engine, "SystemSettings", key).unwrap(), value, "{key}");
+            }
+            pc.light.undo(GameId::Hogwarts).unwrap();
+        }
+    }
+}
+
+#[test]
+fn upscaler_keeps_the_brand_the_person_uses() {
+    let pc = pc();
+    let (user, _) = pc.hogwarts();
+    let settings = String::from_utf8_lossy(HOGWARTS).replace("AMD_FSR2_Quality", "DLSS_Quality");
+    fs::write(&user, settings).unwrap();
+    pc.light
+        .apply(GameId::Hogwarts, Level::Lightest, None)
+        .unwrap();
+    let mode = ini(&user, "/Script/Phoenix.PhoenixGameSettings", "UpscaleMode").unwrap();
+    assert_eq!(mode, "DLSS_Performance");
+}
+
+#[test]
+fn image_larger_than_the_screen_is_turned_off() {
+    let pc = pc();
+    let heavy = String::from_utf8_lossy(GTA)
+        .replace("<SamplingMode value=\"0\"", "<SamplingMode value=\"9\"");
+    let file = pc.put("Roaming/CitizenFX/gta5_settings.xml", heavy.as_bytes());
+    pc.light.apply(GameId::FiveM, Level::Light, None).unwrap();
+    assert_eq!(gta(&file, "graphics", "SamplingMode"), "0");
+}
+
+#[test]
+fn nothing_to_change_is_not_called_installed() {
+    let pc = pc();
+    pc.put("Roaming/CitizenFX/gta5_settings.xml", b"");
+    let error = pc
+        .light
+        .apply(GameId::FiveM, Level::Light, None)
+        .unwrap_err();
+    assert!(matches!(error, LightError::NothingToChange));
     assert_eq!(pc.light.level(GameId::FiveM).unwrap(), None);
+}
+
+#[test]
+fn undo_puts_back_items_the_game_dropped() {
+    let pc = pc();
+    let (_, engine) = pc.hogwarts();
+    fs::write(&engine, "[SystemSettings]\r\nr.ViewDistanceScale=1.5\r\n").unwrap();
+    pc.light
+        .apply(GameId::Hogwarts, Level::Lightest, None)
+        .unwrap();
+    fs::write(&engine, "[Core.System]\r\nPaths=a\r\n").unwrap();
+    pc.light.undo(GameId::Hogwarts).unwrap();
+    assert_eq!(
+        ini(&engine, "SystemSettings", "r.ViewDistanceScale").unwrap(),
+        "1.5"
+    );
 }
 
 /// O app fechou depois de guardar o original e antes de terminar a troca.

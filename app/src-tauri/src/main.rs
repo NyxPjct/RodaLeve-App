@@ -33,7 +33,8 @@ fn main() {
             start_log(&data);
             // Pergunta ao Windows onde estão, porque Documentos pode estar no OneDrive.
             let folders = Folders {
-                documents: path.document_dir()?,
+                // Sem ela, só o GTA V fica de fora.
+                documents: path.document_dir().or_else(|_| path.home_dir())?,
                 roaming: path.config_dir()?,
                 local: path.local_data_dir()?,
             };

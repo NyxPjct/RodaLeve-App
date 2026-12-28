@@ -36,20 +36,28 @@ impl Gpu {
 
     /// Linhas básicas ou muito antigas, lentas mesmo com bastante memória.
     pub fn is_weak(&self) -> bool {
+        let name = self.name.to_lowercase().replace("(tm)", "");
+        let has = |lines: &[&str]| lines.iter().any(|line| name.contains(line));
+        // Dentro das famílias antigas da AMD, estas eram as boas.
+        let strong = has(&["hd 78", "hd 79", "r7 260", "r7 265", "r7 360", "r7 370"]);
+        !strong
+            && has(&[
+                "geforce gt ",
+                "geforce mx",
+                "geforce 2",
+                "radeon hd",
+                "radeon r5",
+                "radeon r7",
+                "quadro k",
+            ])
+    }
+
+    /// Perto ou acima da GTX 1080 Ti e da RX 5700 XT, recomendadas para o Hogwarts Legacy.
+    pub fn is_fast(&self) -> bool {
         let name = self.name.to_lowercase();
-        [
-            "geforce gt ",
-            "geforce mx",
-            "geforce 2",
-            "radeon hd",
-            "radeon r5",
-            "radeon r7",
-            "radeon(tm) r5",
-            "radeon(tm) r7",
-            "quadro k",
-        ]
-        .iter()
-        .any(|line| name.contains(line))
+        ["rtx ", "gtx 1080", "rx 57", "rx 6", "rx 7", "rx 9", "arc"]
+            .iter()
+            .any(|line| name.contains(line))
     }
 }
 

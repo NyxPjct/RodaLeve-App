@@ -13,6 +13,8 @@ pub const DELAY_SECONDS: u32 = 15;
 pub const MEASURE_SECONDS: u32 = 30;
 /// Menos que isso em 30 segundos: o jogo estava parado ou minimizado.
 const MIN_FRAMES: usize = 60;
+/// Uma pausa maior que isso é a pessoa fora do jogo, e não uma travada.
+const MAX_GAP_MS: f64 = 3000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Fps {
@@ -27,6 +29,10 @@ pub enum FpsError {
         "O jogo quase não desenhou nada durante a medição. Deixe o jogo na tela até ela acabar."
     )]
     NoFrames,
+    #[error(
+        "O jogo ficou parado durante a medição. Volte para ele em até 15 segundos e fique até acabar."
+    )]
+    Paused,
     #[error("A medição precisa da permissão do Windows. Tente de novo e responda Sim.")]
     Denied,
     #[error("Não consegui medir: {0}")]
@@ -42,17 +48,26 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
     let (Some(time), Some(window)) = (time, column("SwapChainAddress")) else {
         return Err(FpsError::NoFrames);
     };
-    // O jogo pode ter outras janelas, como a de sobreposição: vale a que mais desenhou.
-    let mut windows: HashMap<&str, Vec<f64>> = HashMap::new();
+    let program = column("ProcessID");
+    // O jogo pode ter outras janelas, ou um iniciador com o mesmo nome: vale a que mais desenhou.
+    let mut windows: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
     for line in lines {
         let cells: Vec<&str> = line.split(',').collect();
         let (Some(window), Some(ms)) = (cells.get(window), cells.get(time)) else {
             continue;
         };
+        let program = program
+            .and_then(|at| cells.get(at))
+            .copied()
+            .unwrap_or_default();
         if let Ok(ms) = ms.trim().parse::<f64>()
             && ms > 0.0
         {
-            windows.entry(window).or_default().push(ms);
+            let frames = windows.entry((program, window)).or_default();
+            // A pausa antes do primeiro quadro aconteceu fora da medição.
+            if ms <= MAX_GAP_MS || !frames.is_empty() {
+                frames.push(ms);
+            }
         }
     }
     let mut frames = windows
@@ -63,6 +78,9 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
         return Err(FpsError::NoFrames);
     }
     frames.sort_by(|a, b| b.total_cmp(a));
+    if frames[0] > MAX_GAP_MS {
+        return Err(FpsError::Paused);
+    }
     let rate = |frames: &[f64]| 1000.0 * frames.len() as f64 / frames.iter().sum::<f64>();
     let slowest = frames.len().div_ceil(100);
     Ok(Fps {
@@ -72,24 +90,30 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
 }
 
 /// Linha de comando do PresentMon.
-pub fn arguments(process: u32, csv: &Path) -> String {
+pub fn arguments(programs: &[String], csv: &Path) -> String {
+    let programs: String = programs
+        .iter()
+        .map(|name| format!("--process_name \"{name}\" "))
+        .collect();
     format!(
-        "--process_id {process} --output_file \"{}\" --delay {DELAY_SECONDS} --timed {MEASURE_SECONDS} \
+        "{programs}--output_file \"{}\" --delay {DELAY_SECONDS} --timed {MEASURE_SECONDS} \
          --terminate_after_timed --no_console_stats --session_name RodaLeve --stop_existing_session",
         csv.display()
     )
 }
 
 /// Espera a pessoa voltar ao jogo, mede e devolve o resultado. Bloqueia até acabar.
-pub fn measure(presentmon: &Path, process: u32, csv: &Path) -> Result<Fps, FpsError> {
+pub fn measure(presentmon: &Path, programs: &[String], csv: &Path) -> Result<Fps, FpsError> {
     match fs::remove_file(csv) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
         _ => {}
     }
-    run_as_admin(presentmon, &arguments(process, csv))?;
+    run_as_admin(presentmon, &arguments(programs, csv))?;
     let content = match fs::read_to_string(csv) {
         Ok(content) => content,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(FpsError::NoFrames),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(io::Error::other("o medidor não gravou nada").into());
+        }
         Err(error) => return Err(error.into()),
     };
     let _ = fs::remove_file(csv);

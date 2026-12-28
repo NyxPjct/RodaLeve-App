@@ -48,6 +48,8 @@ pub(crate) enum Rule {
     AtMost,
     /// Escala de imagem do GTA: só muda se a imagem ficar menor.
     SmallerScale,
+    /// Ampliador do Hogwarts Legacy: só muda se a imagem interna ficar menor.
+    SmallerUpscale,
 }
 
 #[derive(Debug, Clone)]
@@ -67,8 +69,28 @@ fn gta_scale(mode: &str) -> f64 {
         "2" => 0.667,
         "3" => 0.75,
         "4" => 0.833,
-        _ => 1.0,
+        "0" => 1.0,
+        // Os demais desenham maior que a tela.
+        _ => 1.25,
     }
+}
+
+/// Quanto o ampliador do Hogwarts Legacy reduz a imagem, como `AMD_FSR2_Quality`.
+fn upscale(mode: &str) -> f64 {
+    let mode = mode.to_lowercase();
+    // "ultraperformance" termina em "performance", então vem antes.
+    [
+        ("ultraperformance", 0.333),
+        ("ultra_performance", 0.333),
+        ("performance", 0.5),
+        ("balanced", 0.58),
+        ("ultraquality", 0.77),
+        ("ultra_quality", 0.77),
+        ("quality", 0.667),
+    ]
+    .into_iter()
+    .find(|(end, _)| mode.ends_with(end))
+    .map_or(1.0, |(_, scale)| scale)
 }
 
 impl Tweak {
@@ -86,6 +108,7 @@ impl Tweak {
                 _ => true,
             },
             Rule::SmallerScale => gta_scale(&self.value) < gta_scale(current),
+            Rule::SmallerUpscale => upscale(&self.value) < upscale(current),
         };
         change.then_some(self.value.as_str())
     }
@@ -93,6 +116,15 @@ impl Tweak {
 
 impl GameId {
     pub const ALL: [Self; 3] = [Self::FiveM, Self::GtaV, Self::Hogwarts];
+
+    /// Nome usado nos arquivos do RodaLeve.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::GtaV => "gta-v",
+            Self::FiveM => "fivem",
+            Self::Hogwarts => "hogwarts",
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -154,7 +186,7 @@ impl GameId {
     pub(crate) fn tweaks(self, level: Level, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
         match self {
             Self::GtaV | Self::FiveM => gta_tweaks(level, texts[0]),
-            Self::Hogwarts => hogwarts_tweaks(level, vram_gb),
+            Self::Hogwarts => hogwarts_tweaks(level, vram_gb, texts[0]),
         }
     }
 }
@@ -244,7 +276,7 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
 
 const PHOENIX: &str = "/Script/Phoenix.PhoenixGameSettings";
 
-fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>) -> Vec<Tweak> {
+fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
     const USER: usize = 0;
     const ENGINE: usize = 1;
     let tweak = |file, section, key, value: String, rule| Tweak {
@@ -278,14 +310,33 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>) -> Vec<Tweak> {
             Rule::AtMost,
         ));
     }
-    let upscaler = [
-        "AMD_FSR2_Quality",
-        "AMD_FSR2_Performance",
-        "AMD_FSR2_Performance",
-    ];
+    let current = edit::get(text, Format::Ini, PHOENIX, "UpscaleMode").unwrap_or_default();
+    // Quem já usa o DLSS da NVIDIA continua nele.
+    let brand = if current.starts_with("DLSS") {
+        "DLSS"
+    } else {
+        "AMD_FSR2"
+    };
+    let quality = pick(level, ["Quality", "Performance", "Performance"]);
+    let mode = format!("{brand}_{quality}");
+    if upscale(&mode) < upscale(&current) {
+        let modified = "True".to_owned();
+        tweaks.push(tweak(
+            USER,
+            PHOENIX,
+            "bIsUpscaleModeModified",
+            modified,
+            Rule::Set,
+        ));
+    }
+    tweaks.push(tweak(
+        USER,
+        PHOENIX,
+        "UpscaleMode",
+        mode,
+        Rule::SmallerUpscale,
+    ));
     for (section, key, value) in [
-        (PHOENIX, "UpscaleMode", pick(level, upscaler)),
-        (PHOENIX, "bIsUpscaleModeModified", "True".to_owned()),
         (PHOENIX, "NvidiaFrameGeneration", "False".to_owned()),
         (PHOENIX, "bEnableRaytracingShadows", "False".to_owned()),
         (PHOENIX, "bEnableRaytracingReflections", "False".to_owned()),
@@ -327,7 +378,7 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>) -> Vec<Tweak> {
             "SystemSettings",
             key,
             value.to_owned(),
-            Rule::Set,
+            Rule::AtMost,
         ));
     }
     // Com pouca memória de vídeo, limita as texturas para não transbordar e engasgar.
@@ -338,7 +389,7 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>) -> Vec<Tweak> {
             "SystemSettings",
             "r.Streaming.PoolSize",
             pool,
-            Rule::Set,
+            Rule::AtMost,
         ));
     }
     tweaks

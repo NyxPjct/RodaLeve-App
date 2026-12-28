@@ -19,7 +19,8 @@
     unknown: "Não dá para estimar. Meça para descobrir",
   };
   const servers = {
-    fivem: "Fica no seu PC, então vale em todos os servidores. Servidor muito pesado continua pesado.",
+    fivem:
+      "Fica no seu PC, então deve valer em todos os servidores. Servidor muito pesado continua pesado.",
     "gta-v": "Vale para o GTA V normal. O FiveM tem configurações próprias: instale nele também.",
     hogwarts:
       "O ArcaneMP abre este mesmo jogo, então deve valer nos servidores dele também. Isso ainda não foi testado.",
@@ -46,6 +47,7 @@
     {#each game.verdict.reasons as reason (reason)}
       <p class="weak">{reason}</p>
     {/each}
+    <p class="weak">É uma estimativa pelas peças do PC. A medição mostra o resultado de verdade.</p>
   {/if}
 </header>
 
@@ -53,9 +55,12 @@
   <p class="notice error" role="alert">{error}</p>
 {/if}
 
-{#if !game.found}
+{#if game.problem}
+  <p class="notice error" role="alert">{game.problem}</p>
+{:else if !game.found}
   <p class="notice">
-    Não achei este jogo no seu PC. Se ele já está instalado: Abra o jogo uma vez, feche e volte aqui.
+    Não achei as configurações deste jogo. Se ele está instalado: Abra o jogo uma vez, feche e volte aqui.
+    {#if game.level}As configurações originais continuam guardadas.{/if}
   </p>
 {:else}
   <section aria-labelledby="mode">
@@ -104,7 +109,10 @@
         </button>
       {/if}
     </div>
-    <p class="weak">{servers[game.id]}</p>
+    <p class="weak">
+      {servers[game.id]}
+      {#if game.level}Antes de desinstalar o RodaLeve, desfaça.{/if}
+    </p>
   </section>
 
   <section aria-labelledby="second">
@@ -130,7 +138,8 @@
       </button>
       {#if busy === "measure"}
         <p role="status">
-          Quando o Windows pedir permissão, responda Sim e volte para o jogo. Termina em uns 45 segundos.
+          Quando o Windows pedir permissão, responda Sim e volte para o jogo em até 15 segundos.
+          Fique nele por mais 30.
         </p>
       {:else}
         <p class="weak">

@@ -43,7 +43,9 @@ continuar valendo nos servidores do FiveM e do ArcaneMP. Grátis e de código ab
 - **Desfazer é sagrado.** Antes de mudar, guarda uma cópia do arquivo e o valor antigo de cada item. Se o
   arquivo não mudou desde então, volta a cópia exata. Se mudou, volta só os itens do modo leve e
   preserva o resto, como volume e legendas.
-- Trocar de nível parte sempre do original.
+- Trocar de nível parte sempre do original, e uma troca interrompida ainda pode ser desfeita.
+- O original nunca é jogado fora sem ter voltado para o jogo.
+- Nenhum nível deixa mais pesado um item que a pessoa já tinha aliviado.
 - Nos arquivos `GameUserSettings.ini`, só muda itens que já existem.
 - Downloads (Magpie e PresentMon) têm versão fixa e conferência SHA-256.
 

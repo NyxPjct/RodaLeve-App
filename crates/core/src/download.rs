@@ -5,6 +5,7 @@ use std::{
     fs, io,
     io::Cursor,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 const MARKER: &str = ".versao";
@@ -83,6 +84,8 @@ async fn fetch(
     progress: &impl Fn(u64, Option<u64>),
 ) -> Result<Vec<u8>, DownloadError> {
     let mut response = http_client()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
         .build()?
         .get(&package.url)
         .send()

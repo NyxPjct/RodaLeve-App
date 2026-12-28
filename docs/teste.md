@@ -11,7 +11,8 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 ## Testar um jogo
 
 1. Abra o jogo e pare em um lugar movimentado.
-2. No RodaLeve, clique em **Medir agora**, responda **Sim** e volte para o jogo por uns 45 segundos.
+2. No RodaLeve, clique em **Medir agora**, responda **Sim** e volte para o jogo em até 15 segundos.
+   Fique nele por mais 30.
 3. Feche o jogo e clique em **Instalar modo leve**.
 4. Abra o jogo, volte ao mesmo lugar e meça de novo.
 5. Feche o jogo, clique em **Desfazer tudo** e confira se os gráficos voltaram.

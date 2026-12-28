@@ -124,8 +124,16 @@ pub fn judge(game: GameId, pc: &Pc) -> Verdict {
                     "A placa de vídeo tem {} GB e {kind} {wanted} GB.",
                     to_gb(gpu.vram_mb)
                 ));
+                rating
+            } else if game == GameId::Hogwarts && !gpu.is_fast() {
+                reasons.push(format!(
+                    "{} fica abaixo da recomendada para este jogo.",
+                    gpu.name
+                ));
+                Rating::Fair
+            } else {
+                rating
             }
-            rating
         }
     };
 

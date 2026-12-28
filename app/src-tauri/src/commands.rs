@@ -17,8 +17,10 @@ type Reply<T> = Result<T, String>;
 pub struct App {
     engine: Arc<Engine>,
     data: PathBuf,
-    /// Uma mudança, medição ou download por vez.
-    busy: Mutex<()>,
+    /// Uma mudança por vez.
+    changing: Mutex<()>,
+    /// Uma medição ou download por vez, sem impedir de desfazer.
+    tools: Mutex<()>,
 }
 
 impl App {
@@ -26,7 +28,8 @@ impl App {
         Self {
             engine: Arc::new(engine),
             data,
-            busy: Mutex::new(()),
+            changing: Mutex::new(()),
+            tools: Mutex::new(()),
         }
     }
 
@@ -68,7 +71,7 @@ pub async fn view(state: State<'_, App>) -> Reply<View> {
 
 #[tauri::command]
 pub async fn install(state: State<'_, App>, game: GameId, level: Level) -> Reply<View> {
-    let _busy = state.busy.lock().await;
+    let _busy = state.changing.lock().await;
     state
         .run(move |engine| {
             engine
@@ -81,7 +84,7 @@ pub async fn install(state: State<'_, App>, game: GameId, level: Level) -> Reply
 
 #[tauri::command]
 pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
-    let _busy = state.busy.lock().await;
+    let _busy = state.changing.lock().await;
     state
         .run(move |engine| {
             engine
@@ -94,7 +97,7 @@ pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
 
 #[tauri::command]
 pub async fn measure(app: AppHandle, state: State<'_, App>, game: GameId) -> Reply<View> {
-    let _busy = state.busy.lock().await;
+    let _busy = state.tools.lock().await;
     let target = state
         .run(move |engine| engine.to_measure(game).map_err(message))
         .await?;
@@ -102,7 +105,7 @@ pub async fn measure(app: AppHandle, state: State<'_, App>, game: GameId) -> Rep
     let csv = state.data.join("medicao.csv");
     state
         .run(move |engine| {
-            let fps = fps::measure(&presentmon, target.process, &csv).map_err(message)?;
+            let fps = fps::measure(&presentmon, &target.programs, &csv).map_err(message)?;
             engine
                 .record(&target, fps)
                 .and_then(|()| engine.view())
@@ -113,7 +116,7 @@ pub async fn measure(app: AppHandle, state: State<'_, App>, game: GameId) -> Rep
 
 #[tauri::command]
 pub async fn open_upscaler(app: AppHandle, state: State<'_, App>) -> Reply<()> {
-    let _busy = state.busy.lock().await;
+    let _busy = state.tools.lock().await;
     let magpie = state.tool(&app, Package::magpie(), "ampliador").await?;
     let folder = magpie
         .parent()

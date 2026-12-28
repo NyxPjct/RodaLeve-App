@@ -48,6 +48,8 @@ pub struct GameView {
     pub holds: bool,
     pub measures: Measures,
     pub gain: Option<i32>,
+    /// Algo impede de mexer neste jogo. Os outros continuam funcionando.
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,10 +59,10 @@ pub struct View {
 }
 
 /// Um jogo aberto, pronto para medir, e o nível em uso nele.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Target {
     pub game: GameId,
-    pub process: u32,
+    pub programs: Vec<String>,
     pub level: Option<Level>,
 }
 
@@ -109,14 +111,21 @@ impl Engine {
         let games = GameId::ALL
             .into_iter()
             .map(|id| {
+                let state = self
+                    .light
+                    .level(id)
+                    .and_then(|level| Ok((level, self.light.holds(id)?)));
+                let problem = state.as_ref().err().map(ToString::to_string);
+                let (level, holds) = state.unwrap_or_default();
                 Ok(GameView {
                     id,
                     name: id.name(),
                     found: self.light.is_found(id),
                     open: self.is_open(id)?,
                     verdict: self.pc.as_ref().map(|pc| judge(id, pc)),
-                    level: self.light.level(id)?,
-                    holds: self.light.holds(id)?,
+                    level,
+                    holds,
+                    problem,
                     measures: log.get(id),
                     gain: log.gain(id),
                 })
@@ -152,13 +161,18 @@ impl Engine {
     }
 
     pub fn to_measure(&self, game: GameId) -> Result<Target> {
-        let process = (self.find)(game.measured())?
-            .first()
-            .map(|process| process.id)
-            .ok_or(EngineError::NotOpen(game))?;
+        let mut programs: Vec<String> = (self.find)(game.measured())?
+            .into_iter()
+            .map(|process| process.name)
+            .collect();
+        programs.sort();
+        programs.dedup();
+        if programs.is_empty() {
+            return Err(EngineError::NotOpen(game));
+        }
         Ok(Target {
             game,
-            process,
+            programs,
             level: self.light.level(game)?,
         })
     }

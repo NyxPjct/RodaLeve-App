@@ -24,6 +24,7 @@ const base: Game = {
   holds: false,
   measures: { without: null, with: null, level: null },
   gain: null,
+  problem: null,
 };
 const viewWith = (fivem: Partial<Game> = {}): View => ({
   pc: { ram_gb: 8, cpu: "Intel(R) Core(TM) i3-4170", gpu: "NVIDIA GeForce GTX 750 Ti", vram_gb: 2 },
@@ -169,4 +170,17 @@ test("sem analisar o PC, não diz que um nível é o indicado", async () => {
   expect(await screen.findByText(/Não consegui analisar este PC/)).toBeVisible();
   expect(screen.queryByText("Indicado para o seu PC")).toBeNull();
   expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeEnabled();
+});
+
+test("registro estragado: explica e não oferece mexer no jogo", async () => {
+  answers.view = () => viewWith({ problem: "O registro deste jogo estragou." });
+  render(App);
+  expect(await screen.findByRole("alert")).toHaveTextContent("O registro deste jogo estragou.");
+  expect(screen.queryByRole("button", { name: "Instalar modo leve" })).toBeNull();
+});
+
+test("arquivo sumiu com o modo leve instalado: diz que o original está guardado", async () => {
+  answers.view = () => viewWith({ found: false, level: "light" });
+  render(App);
+  expect(await screen.findByText(/As configurações originais continuam guardadas/)).toBeVisible();
 });

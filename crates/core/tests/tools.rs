@@ -111,8 +111,29 @@ fn magpie_starts_configured_and_keeps_the_persons_changes() {
 
 #[test]
 fn measuring_command_survives_spaces_in_the_folder() {
-    let command = fps::arguments(42, std::path::Path::new("C:/Users/Ana Lu/medida.csv"));
+    let command = fps::arguments(
+        &["Jogo Um.exe".into()],
+        std::path::Path::new("C:/Users/Ana Lu/medida.csv"),
+    );
     assert!(command.starts_with(
-        "--process_id 42 --output_file \"C:/Users/Ana Lu/medida.csv\" --delay 15 --timed 30"
+        "--process_name \"Jogo Um.exe\" --output_file \"C:/Users/Ana Lu/medida.csv\" --delay 15 --timed 30"
     ));
+}
+
+/// O Hogwarts Legacy tem um iniciador com o mesmo nome do jogo.
+#[test]
+fn programs_with_the_same_name_are_kept_apart() {
+    let mut csv = "Application,ProcessID,SwapChainAddress,MsBetweenPresents\n".to_owned();
+    csv += &"HogwartsLegacy.exe,1,0x1,500.0\n".repeat(10);
+    csv += &"HogwartsLegacy.exe,2,0x1,20.0\n".repeat(100);
+    let fps = fps::read_csv(&csv, 60).unwrap();
+    assert!((fps.average - 50.0).abs() < 0.01, "{fps:?}");
+}
+
+#[test]
+fn leaving_the_game_during_the_measure_is_noticed() {
+    let mut csv = "Application,SwapChainAddress,MsBetweenPresents\n".to_owned();
+    csv += &"jogo.exe,0x1,16.0\n".repeat(1200);
+    csv += "jogo.exe,0x1,10000.0\n";
+    assert!(matches!(fps::read_csv(&csv, 60), Err(FpsError::Paused)));
 }
