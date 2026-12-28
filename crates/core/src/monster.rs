@@ -261,7 +261,7 @@ impl Monster {
         {
             let refused = |error: io::Error| {
                 tracing::warn!("{}: {error}", plan.id);
-                format!("{} ({}): o Windows não deixou. {error}", plan.name, plan.id)
+                format!("{}: o Windows não deixou. {error}", plan.name)
             };
             for (slot, new) in &plan.changes {
                 let now = match self.system.read(slot) {

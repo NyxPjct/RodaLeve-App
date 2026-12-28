@@ -221,7 +221,10 @@ fn one_refused_change_does_not_stop_the_others() {
         .turn_on(&["energia".into(), "transparencia".into()])
         .unwrap();
     assert_eq!(problems.len(), 1);
-    assert!(problems[0].contains("energia"), "{problems:?}");
+    assert!(
+        problems[0].starts_with("Energia no máximo: "),
+        "{problems:?}"
+    );
     assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
     pc.monster.turn_off().unwrap();
     assert_eq!(pc.windows.all(), before);
