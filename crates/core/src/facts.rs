@@ -168,7 +168,7 @@ mod windows_only {
             let _ = CloseHandle(volume);
             result.ok()?;
         }
-        (written as usize >= size_of_val(&answer)).then(|| !bool::from(answer.IncursSeekPenalty))
+        (written as usize >= size_of_val(&answer)).then_some(!answer.IncursSeekPenalty)
     }
 
     /// A tela principal.

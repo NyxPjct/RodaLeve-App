@@ -6,18 +6,15 @@ use rodaleve_core::{
     system::{Slot, System, Value, Windows},
 };
 
+/// Um teste só: no Wine, perguntar a memória em duas linhas ao mesmo tempo às vezes devolve zero.
 #[test]
-fn describes_this_pc() {
+fn examines_this_pc() {
     let pc = hardware::detect().unwrap();
     println!("{pc:?}");
     assert!(pc.ram_mb > 256);
     assert!(pc.threads > 0);
     assert!(!pc.cpu.is_empty());
-}
 
-#[test]
-fn examines_this_pc() {
-    let pc = hardware::detect().unwrap();
     let facts = facts::collect(Some(&pc));
     println!("{facts:?}");
     assert!(facts.today.0 >= 2026);
