@@ -57,7 +57,10 @@ pub struct Light {
 }
 
 fn at(path: &Path) -> impl FnOnce(io::Error) -> LightError + '_ {
-    move |error| LightError::File { path: path.to_owned(), error }
+    move |error| LightError::File {
+        path: path.to_owned(),
+        error,
+    }
 }
 
 /// `None` se o arquivo não existe.
@@ -74,10 +77,12 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".rodaleve");
     let beside = PathBuf::from(beside);
-    fs::write(&beside, bytes).and_then(|()| fs::rename(&beside, path)).map_err(|error| {
-        let _ = fs::remove_file(&beside);
-        at(path)(error)
-    })
+    fs::write(&beside, bytes)
+        .and_then(|()| fs::rename(&beside, path))
+        .map_err(|error| {
+            let _ = fs::remove_file(&beside);
+            at(path)(error)
+        })
 }
 
 fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
@@ -135,13 +140,19 @@ impl Light {
 
     fn record(&self, game: GameId) -> Result<Option<Record>> {
         let path = self.record_path(game);
-        let Some(bytes) = read(&path)? else { return Ok(None) };
-        serde_json::from_slice(&bytes).map(Some).map_err(|error| at(&path)(error.into()))
+        let Some(bytes) = read(&path)? else {
+            return Ok(None);
+        };
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| at(&path)(error.into()))
     }
 
     /// O jogo já foi aberto neste PC?
     pub fn is_found(&self, game: GameId) -> bool {
-        game.files(&self.folders).iter().all(|file| !file.required || file.path.is_file())
+        game.files(&self.folders)
+            .iter()
+            .all(|file| !file.required || file.path.is_file())
     }
 
     pub fn level(&self, game: GameId) -> Result<Option<Level>> {
@@ -150,9 +161,13 @@ impl Light {
 
     /// O modo leve continua valendo, ou o jogo trocou as configurações?
     pub fn holds(&self, game: GameId) -> Result<bool> {
-        let Some(record) = self.record(game)? else { return Ok(false) };
+        let Some(record) = self.record(game)? else {
+            return Ok(false);
+        };
         for (file, settings) in record.files.iter().zip(game.files(&self.folders)) {
-            let Some(now) = read(&file.path)? else { return Ok(false) };
+            let Some(now) = read(&file.path)? else {
+                return Ok(false);
+            };
             let text = Text::from_bytes(&now).text;
             let kept = |item: &Item| {
                 edit::get(&text, settings.format, &item.section, &item.key)
@@ -210,7 +225,9 @@ impl Light {
             if old.is_none() && file.required {
                 continue;
             }
-            let Some(new) = tweak.wanted(old.as_deref()) else { continue };
+            let Some(new) = tweak.wanted(old.as_deref()) else {
+                continue;
+            };
             if file.required {
                 edit::set(text, file.format, tweak.section, tweak.key, new);
             } else {
@@ -241,7 +258,10 @@ impl Light {
         };
         let path = self.record_path(game);
         fs::create_dir_all(&self.data).map_err(at(&self.data))?;
-        write(&path, &serde_json::to_vec(&record).map_err(|e| at(&path)(e.into()))?)?;
+        write(
+            &path,
+            &serde_json::to_vec(&record).map_err(|e| at(&path)(e.into()))?,
+        )?;
 
         for (done, file) in record.files.iter().enumerate() {
             if let Err(error) = write(&file.path, &file.changed) {
@@ -273,7 +293,9 @@ impl Light {
         let files = game.files(&self.folders);
         for (file, settings) in record.files.iter().zip(&files) {
             // Jogo desinstalado: não há o que devolver.
-            let Some(now) = read(&file.path)? else { continue };
+            let Some(now) = read(&file.path)? else {
+                continue;
+            };
             let reverted = file.reverted(Some(now.clone()), settings.format);
             if reverted.as_ref() != Some(&now) {
                 put(&file.path, reverted.as_deref())?;

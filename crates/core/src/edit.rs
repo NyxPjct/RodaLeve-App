@@ -25,16 +25,26 @@ impl Text {
 
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-            let units: Vec<u16> =
-                rest.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-            return Self { text: String::from_utf16_lossy(&units), encoding: Encoding::Utf16Le };
+            let units: Vec<u16> = rest
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect();
+            return Self {
+                text: String::from_utf16_lossy(&units),
+                encoding: Encoding::Utf16Le,
+            };
         }
         let (rest, encoding) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
             Some(rest) => (rest, Encoding::Utf8Bom),
             None => (bytes, Encoding::Utf8),
         };
         match std::str::from_utf8(rest) {
-            Ok(text) => Self { text: text.to_owned(), encoding },
+            Ok(text) => Self {
+                text: text.to_owned(),
+                encoding,
+            },
             Err(_) => Self {
                 text: bytes.iter().map(|&b| char::from(b)).collect(),
                 encoding: Encoding::Latin1,
@@ -50,9 +60,11 @@ impl Text {
                 .chain(self.text.encode_utf16())
                 .flat_map(u16::to_le_bytes)
                 .collect(),
-            Encoding::Latin1 => {
-                self.text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect()
-            }
+            Encoding::Latin1 => self
+                .text
+                .chars()
+                .map(|c| u8::try_from(c).unwrap_or(b'?'))
+                .collect(),
         }
     }
 }
@@ -74,14 +86,20 @@ fn values(text: &str, format: Format, section: &str, key: &str) -> Vec<Range<usi
 }
 
 fn gta_values(text: &str, section: &str, key: &str) -> Vec<Range<usize>> {
-    let Some(start) = text.find(&format!("<{section}>")) else { return Vec::new() };
-    let end = text[start..].find(&format!("</{section}>")).map_or(text.len(), |i| start + i);
+    let Some(start) = text.find(&format!("<{section}>")) else {
+        return Vec::new();
+    };
+    let end = text[start..]
+        .find(&format!("</{section}>"))
+        .map_or(text.len(), |i| start + i);
     let opening = format!("<{key} value=\"");
     let mut found = Vec::new();
     let mut from = start;
     while let Some(i) = text[from..end].find(&opening) {
         let value = from + i + opening.len();
-        let Some(len) = text[value..end].find('"') else { break };
+        let Some(len) = text[value..end].find('"') else {
+            break;
+        };
         found.push(value..value + len);
         from = value + len;
     }
@@ -121,7 +139,9 @@ fn ini_values(text: &str, section: &str, key: &str) -> Vec<Range<usize>> {
 
 /// O valor em uso. Com o item repetido, vale o último.
 pub fn get(text: &str, format: Format, section: &str, key: &str) -> Option<String> {
-    values(text, format, section, key).pop().map(|range| text[range].trim().to_owned())
+    values(text, format, section, key)
+        .pop()
+        .map(|range| text[range].trim().to_owned())
 }
 
 /// Troca o valor de um item que já existe. Devolve `false` se ele não existe.
@@ -138,7 +158,11 @@ pub fn set_or_add(text: &mut String, section: &str, key: &str, value: &str) {
     if set(text, Format::Ini, section, key, value) {
         return;
     }
-    let end = if text.contains("\r\n") || text.is_empty() { "\r\n" } else { "\n" };
+    let end = if text.contains("\r\n") || text.is_empty() {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let item = format!("{key}={value}{end}");
     let after_header = lines(text)
         .find(|(_, line)| header(line).is_some_and(|name| name.eq_ignore_ascii_case(section)))
@@ -150,7 +174,11 @@ pub fn set_or_add(text: &mut String, section: &str, key: &str, value: &str) {
         },
         None => {
             if !text.is_empty() {
-                text.push_str(if text.ends_with('\n') { end } else { "\r\n\r\n" });
+                text.push_str(if text.ends_with('\n') {
+                    end
+                } else {
+                    "\r\n\r\n"
+                });
             }
             text.push_str(&format!("[{section}]{end}{item}"));
         }
@@ -161,7 +189,9 @@ pub fn set_or_add(text: &mut String, section: &str, key: &str, value: &str) {
 pub fn remove(text: &mut String, section: &str, key: &str) {
     for value in ini_values(text, section, key).into_iter().rev() {
         let start = text[..value.start].rfind('\n').map_or(0, |i| i + 1);
-        let end = text[value.end..].find('\n').map_or(text.len(), |i| value.end + i + 1);
+        let end = text[value.end..]
+            .find('\n')
+            .map_or(text.len(), |i| value.end + i + 1);
         text.replace_range(start..end, "");
     }
     let mut emptied: Option<Range<usize>> = None;
@@ -201,7 +231,10 @@ mod tests {
     fn repeated_items_all_change() {
         let mut text = "<graphics><S value=\"1\" /><S value=\"2\" /></graphics><video><S value=\"9\" /></video>".to_owned();
         assert!(set(&mut text, Format::Gta, "graphics", "S", "0"));
-        assert_eq!(text, "<graphics><S value=\"0\" /><S value=\"0\" /></graphics><video><S value=\"9\" /></video>");
+        assert_eq!(
+            text,
+            "<graphics><S value=\"0\" /><S value=\"0\" /></graphics><video><S value=\"9\" /></video>"
+        );
     }
 
     #[test]
@@ -210,7 +243,10 @@ mod tests {
             let mut text = original.to_owned();
             set_or_add(&mut text, "SystemSettings", "r.X", "0");
             set_or_add(&mut text, "SystemSettings", "r.Y", "0");
-            assert_eq!(get(&text, Format::Ini, "SystemSettings", "r.X").unwrap(), "0");
+            assert_eq!(
+                get(&text, Format::Ini, "SystemSettings", "r.X").unwrap(),
+                "0"
+            );
             remove(&mut text, "SystemSettings", "r.X");
             remove(&mut text, "SystemSettings", "r.Y");
             assert_eq!(text.trim_end(), original.trim_end());
