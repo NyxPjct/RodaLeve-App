@@ -1,0 +1,10 @@
+{
+  "extends": "@tsconfig/svelte/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["vite/client", "svelte", "@testing-library/jest-dom"],
+    "skipLibCheck": true
+  },
+  "include": ["src", "vite.config.ts"]
+}

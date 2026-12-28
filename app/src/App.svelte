@@ -1,0 +1,145 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { levelName, view as load, type GameId, type View } from "./api";
+  import GamePage from "./Game.svelte";
+  import Upscaler from "./Upscaler.svelte";
+
+  let view = $state<View | null>(null);
+  let page = $state<GameId | "others">("fivem");
+  let error = $state("");
+
+  let game = $derived(view?.games.find((game) => game.id === page));
+  let pc = $derived(view?.pc);
+
+  async function refresh() {
+    try {
+      view = await load();
+      error = "";
+    } catch (reason) {
+      error = String(reason);
+    }
+  }
+  onMount(refresh);
+</script>
+
+<svelte:window onfocus={refresh} />
+
+<div class="app">
+  <nav aria-label="Jogos">
+    <h1>RodaLeve</h1>
+    <ul>
+      {#each view?.games ?? [] as item (item.id)}
+        <li>
+          <button aria-current={page === item.id ? "page" : undefined} onclick={() => (page = item.id)}>
+            {item.name}
+            <span>
+              {#if item.level}{levelName(item.level)}, instalado{:else if item.found}Sem modo leve{:else}Não encontrado{/if}
+            </span>
+          </button>
+        </li>
+      {/each}
+      <li>
+        <button aria-current={page === "others" ? "page" : undefined} onclick={() => (page = "others")}>
+          Outros jogos
+          <span>Ampliador de imagem</span>
+        </button>
+      </li>
+    </ul>
+    {#if pc}
+      <p class="pc">
+        Seu PC: {pc.gpu ?? "placa de vídeo não reconhecida"}{pc.vram_gb ? ` de ${pc.vram_gb} GB` : ""},
+        {pc.ram_gb} GB de memória, {pc.cpu}
+      </p>
+    {:else if view}
+      <p class="pc">Não consegui analisar este PC. O modo leve funciona mesmo assim.</p>
+    {/if}
+  </nav>
+
+  <main>
+    {#if error}<p class="notice error" role="alert">{error}</p>{/if}
+    {#if page === "others"}
+      <Upscaler />
+    {:else if game}
+      {#key game.id}
+        <GamePage {game} onview={(next) => (view = next)} />
+      {/key}
+    {/if}
+  </main>
+</div>
+
+<style>
+  .app {
+    display: grid;
+    grid-template-columns: 16rem 1fr;
+    min-height: 100vh;
+  }
+  nav {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    height: 100vh;
+    padding: 1.5rem 1rem;
+    overflow-y: auto;
+  }
+  h1 {
+    padding-inline: 0.75rem;
+    font-size: 1.5rem;
+    font-weight: 780;
+    font-stretch: 82%;
+    color: var(--mata);
+  }
+  ul {
+    display: grid;
+    gap: 0.25rem;
+  }
+  nav button {
+    width: 100%;
+    padding: 0.625rem 0.75rem;
+    border-color: transparent;
+    color: var(--texto);
+    line-height: 1.3;
+    text-align: left;
+  }
+  nav button span {
+    display: block;
+    font-size: 0.9375rem;
+    font-weight: 400;
+    color: var(--fraco);
+  }
+  nav button[aria-current] {
+    background: var(--folha);
+  }
+  .pc {
+    margin-top: auto;
+    padding-inline: 0.75rem;
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    color: var(--fraco);
+  }
+  main {
+    display: grid;
+    align-content: start;
+    gap: 1.75rem;
+    max-width: 74rem;
+    padding: 2rem 2.5rem 3rem;
+    background: var(--folha);
+  }
+  @media (max-width: 52rem) {
+    .app {
+      grid-template-columns: 1fr;
+    }
+    nav {
+      position: static;
+      height: auto;
+      gap: 0.75rem;
+    }
+    ul {
+      grid-template-columns: 1fr 1fr;
+    }
+    main {
+      padding: 1.5rem 1.25rem;
+    }
+  }
+</style>

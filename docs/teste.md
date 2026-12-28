@@ -1,0 +1,25 @@
+# Guia de teste em um PC real
+
+O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste mostra se ele funciona no seu PC.
+
+## Preparar
+
+1. Instale o RodaLeve. O Windows pode avisar que não conhece o programa, porque ele não tem assinatura
+   paga. Clique em **Mais informações** e em **Executar assim mesmo**.
+2. Abra o jogo uma vez, entre no mapa e feche.
+
+## Testar um jogo
+
+1. Abra o jogo e pare em um lugar movimentado.
+2. No RodaLeve, clique em **Medir agora**, responda **Sim** e volte para o jogo por uns 45 segundos.
+3. Feche o jogo e clique em **Instalar modo leve**.
+4. Abra o jogo, volte ao mesmo lugar e meça de novo.
+5. Feche o jogo, clique em **Desfazer tudo** e confira se os gráficos voltaram.
+
+## O que anotar
+
+- Placa de vídeo, processador e memória.
+- Quadros por segundo antes e depois.
+- Se o modo leve continuou valendo dentro de um servidor do FiveM ou do ArcaneMP.
+- No Hogwarts Legacy, se o menu de gráficos mostra o FSR ligado.
+- Qualquer mensagem de erro. O diário fica em `%LOCALAPPDATA%\io.github.rodaleve\rodaleve.log`.

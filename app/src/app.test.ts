@@ -1,0 +1,164 @@
+import { render, screen, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, test, vi } from "vitest";
+import App from "./App.svelte";
+import type { Game, View } from "./api";
+
+const invoke = vi.hoisted(() => vi.fn());
+const listeners = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, then: (event: { payload: unknown }) => void) => {
+    listeners.set(name, then);
+    return () => listeners.delete(name);
+  },
+}));
+
+const base: Game = {
+  id: "fivem",
+  name: "FiveM",
+  found: true,
+  open: false,
+  verdict: { rating: "fair", reasons: ["Seu PC tem 8 GB de memória e o recomendado é 16 GB."], level: "lighter" },
+  level: null,
+  holds: false,
+  measures: { without: null, with: null, level: null },
+  gain: null,
+};
+const viewWith = (fivem: Partial<Game> = {}): View => ({
+  pc: { ram_gb: 8, cpu: "Intel(R) Core(TM) i3-4170", gpu: "NVIDIA GeForce GTX 750 Ti", vram_gb: 2 },
+  games: [
+    { ...base, ...fivem },
+    { ...base, id: "gta-v", name: "GTA V", found: false },
+    { ...base, id: "hogwarts", name: "Hogwarts Legacy" },
+  ],
+});
+
+let answers: Record<string, () => unknown>;
+beforeEach(() => {
+  answers = { view: () => viewWith() };
+  invoke.mockReset();
+  invoke.mockImplementation(async (command: string) => answers[command]?.());
+});
+const calls = (command: string) => invoke.mock.calls.filter(([name]) => name === command);
+
+test("mostra o PC e o que esperar do jogo", async () => {
+  render(App);
+  expect(await screen.findByText(/GTX 750 Ti/)).toBeVisible();
+  expect(screen.getByText(/8 GB de memória, /)).toBeVisible();
+  expect(screen.getByText("Deve rodar com o modo leve")).toBeVisible();
+  expect(screen.getByText(/o recomendado é 16 GB/)).toBeVisible();
+});
+
+test("instala o nível indicado com um clique", async () => {
+  answers.install = () => viewWith({ level: "lighter", holds: true });
+  render(App);
+  expect(await screen.findByRole("radio", { name: /^Mais leve/ })).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "Instalar modo leve" }));
+  expect(calls("install")).toEqual([["install", { game: "fivem", level: "lighter" }]]);
+  expect(await screen.findByText("Modo leve instalado: Mais leve")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Desfazer tudo" })).toBeEnabled();
+});
+
+test("troca de nível e desfaz", async () => {
+  answers.view = () => viewWith({ level: "lighter", holds: true });
+  answers.install = () => viewWith({ level: "lightest", holds: true });
+  answers.undo = () => viewWith();
+  render(App);
+  const change = await screen.findByRole("button", { name: "Trocar nível" });
+  expect(change).toBeDisabled();
+  await userEvent.click(screen.getByRole("radio", { name: /^O mais leve/ }));
+  await userEvent.click(change);
+  expect(calls("install")[0]).toEqual(["install", { game: "fivem", level: "lightest" }]);
+  await userEvent.click(await screen.findByRole("button", { name: "Desfazer tudo" }));
+  expect(calls("undo")).toEqual([["undo", { game: "fivem" }]]);
+  expect(await screen.findByRole("button", { name: "Instalar modo leve" })).toBeVisible();
+});
+
+test("avisa que o jogo trocou as configurações", async () => {
+  answers.view = () => viewWith({ level: "lighter", holds: false });
+  render(App);
+  expect(await screen.findByText(/O jogo trocou parte das configurações/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Instalar de novo" }));
+  expect(calls("install")[0]).toEqual(["install", { game: "fivem", level: "lighter" }]);
+});
+
+test("mostra o erro e deixa tentar de novo", async () => {
+  answers.install = () => {
+    throw "Feche o FiveM antes. Ele regrava as configurações quando fecha.";
+  };
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: "Instalar modo leve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Feche o FiveM antes");
+  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeEnabled();
+});
+
+test("jogo aberto: não deixa instalar e explica", async () => {
+  answers.view = () => viewWith({ open: true });
+  render(App);
+  expect(await screen.findByText(/Feche o FiveM para instalar/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Medir agora" })).toBeEnabled();
+});
+
+test("jogo que nunca foi aberto", async () => {
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: /GTA V/ }));
+  expect(screen.getByText(/Abra o jogo uma vez, feche e volte aqui/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Instalar modo leve" })).toBeNull();
+});
+
+test("mede e compara antes e depois", async () => {
+  let finish!: (view: View) => void;
+  answers.view = () => viewWith({ open: true });
+  answers.measure = () => new Promise((resolve) => (finish = resolve));
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: "Medir agora" }));
+  expect(screen.getByText(/volte para o jogo/)).toBeVisible();
+  finish(
+    viewWith({
+      open: true,
+      level: "lighter",
+      holds: true,
+      measures: { without: { average: 21.6, worst: 8 }, with: { average: 41, worst: 24 }, level: "lighter" },
+      gain: 90,
+    }),
+  );
+  expect(await screen.findByText("90% mais quadros por segundo")).toBeVisible();
+  const before = screen.getByRole("group", { name: "Sem o modo leve" });
+  expect(within(before).getByText("22")).toBeVisible();
+  expect(before.querySelectorAll("rect")).toHaveLength(22);
+});
+
+test("não esconde quando ficou pior", async () => {
+  answers.view = () =>
+    viewWith({
+      level: "light",
+      holds: true,
+      measures: { without: { average: 40, worst: 20 }, with: { average: 36, worst: 20 }, level: "light" },
+      gain: -10,
+    });
+  render(App);
+  expect(await screen.findByText("10% menos quadros por segundo")).toBeVisible();
+});
+
+test("ampliador para os outros jogos", async () => {
+  let finish!: () => void;
+  answers.open_upscaler = () => new Promise<void>((resolve) => (finish = resolve));
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: /Outros jogos/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Abrir ampliador" }));
+  listeners.get("download")!({ payload: { done: 5, total: 10 } });
+  expect(await screen.findByRole("progressbar")).toHaveAttribute("value", "5");
+  finish();
+  await vi.waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+  expect(screen.getByText(/Alt \+ Shift \+ A/)).toBeVisible();
+});
+
+test("atualiza quando a pessoa volta ao app", async () => {
+  render(App);
+  await screen.findByText("Deve rodar com o modo leve");
+  answers.view = () => viewWith({ open: true });
+  window.dispatchEvent(new Event("focus"));
+  expect(await screen.findByText(/Feche o FiveM para instalar/)).toBeVisible();
+});

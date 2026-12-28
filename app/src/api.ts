@@ -1,0 +1,42 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type GameId = "fivem" | "gta-v" | "hogwarts";
+export type Level = "light" | "lighter" | "lightest";
+export type Rating = "good" | "fair" | "poor" | "unlikely" | "unknown";
+/** `worst` é a média do 1% de quadros mais lentos. */
+export type Fps = { average: number; worst: number };
+
+export type Game = {
+  id: GameId;
+  name: string;
+  found: boolean;
+  open: boolean;
+  verdict: { rating: Rating; reasons: string[]; level: Level } | null;
+  level: Level | null;
+  holds: boolean;
+  measures: { without: Fps | null; with: Fps | null; level: Level | null };
+  gain: number | null;
+};
+export type Pc = { ram_gb: number; cpu: string; gpu: string | null; vram_gb: number | null };
+export type View = { pc: Pc | null; games: Game[] };
+export type Progress = { done: number; total: number | null };
+
+export const view = () => invoke<View>("view");
+export const install = (game: GameId, level: Level) => invoke<View>("install", { game, level });
+export const undo = (game: GameId) => invoke<View>("undo", { game });
+export const measure = (game: GameId) => invoke<View>("measure", { game });
+export const openUpscaler = () => invoke<void>("open_upscaler");
+export const onProgress = (then: (progress: Progress) => void) =>
+  listen<Progress>("download", (event) => then(event.payload));
+
+export const levels: { id: Level; name: string; about: string }[] = [
+  { id: "light", name: "Leve", about: "Perde um pouco de beleza." },
+  { id: "lighter", name: "Mais leve", about: "Tudo no mínimo e imagem menos nítida." },
+  {
+    id: "lightest",
+    name: "O mais leve",
+    about: "Abaixo do mínimo do menu do jogo. Fica feio, mas é o que mais alivia.",
+  },
+];
+export const levelName = (id: Level) => levels.find((level) => level.id === id)!.name;
