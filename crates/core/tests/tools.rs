@@ -1,5 +1,6 @@
 use rodaleve_core::{
     fps::{self, FpsError},
+    games::{GameId, Level},
     process, upscale,
 };
 use std::fs;
@@ -54,13 +55,13 @@ fn compares_before_and_after() {
         average,
         worst: average / 2.0,
     };
-    log.add("fivem", None, sample(30.0));
-    assert_eq!(log.gain("fivem"), None);
-    log.add("fivem", Some("lightest"), sample(45.0));
+    log.add(GameId::FiveM, None, sample(30.0));
+    assert_eq!(log.gain(GameId::FiveM), None);
+    log.add(GameId::FiveM, Some(Level::Lightest), sample(45.0));
     log.save(&path).unwrap();
     let log = fps::Log::load(&path).unwrap();
-    assert_eq!(log.gain("fivem"), Some(50));
-    assert_eq!(log.gain("gta-v"), None);
+    assert_eq!(log.gain(GameId::FiveM), Some(50));
+    assert_eq!(log.gain(GameId::GtaV), None);
 }
 
 #[test]
@@ -77,13 +78,10 @@ fn process_patterns() {
 #[test]
 fn finds_a_running_program_and_only_it() {
     let me = std::env::current_exe().unwrap();
-    let name: String = me
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .chars()
-        .take(15)
-        .collect();
+    // O Linux guarda só as 15 primeiras letras do nome.
+    let limit = if cfg!(windows) { usize::MAX } else { 15 };
+    let name = me.file_name().unwrap().to_string_lossy();
+    let name: String = name.chars().take(limit).collect();
     let found = process::find(&["nao-existe.exe", &name]).unwrap();
     assert!(found.iter().any(|p| p.id == std::process::id()));
     assert!(process::find(&["nao-existe.exe"]).unwrap().is_empty());

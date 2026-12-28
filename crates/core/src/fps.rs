@@ -1,5 +1,6 @@
 //! Mede os quadros por segundo com o PresentMon e compara antes e depois.
 
+use crate::games::{GameId, Level};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -157,11 +158,11 @@ pub struct Measures {
     pub without: Option<Fps>,
     pub with: Option<Fps>,
     /// Nível em uso na medição com o modo leve.
-    pub level: Option<String>,
+    pub level: Option<Level>,
 }
 
 #[derive(Debug, Default)]
-pub struct Log(HashMap<String, Measures>);
+pub struct Log(HashMap<GameId, Measures>);
 
 impl Log {
     pub fn load(path: &Path) -> io::Result<Self> {
@@ -181,24 +182,24 @@ impl Log {
         fs::rename(&beside, path)
     }
 
-    pub fn get(&self, game: &str) -> Measures {
-        self.0.get(game).cloned().unwrap_or_default()
+    pub fn get(&self, game: GameId) -> Measures {
+        self.0.get(&game).cloned().unwrap_or_default()
     }
 
-    pub fn add(&mut self, game: &str, level: Option<&str>, fps: Fps) {
-        let measures = self.0.entry(game.to_owned()).or_default();
+    pub fn add(&mut self, game: GameId, level: Option<Level>, fps: Fps) {
+        let measures = self.0.entry(game).or_default();
         match level {
             None => measures.without = Some(fps),
             Some(level) => {
                 measures.with = Some(fps);
-                measures.level = Some(level.to_owned());
+                measures.level = Some(level);
             }
         }
     }
 
     /// Ganho em porcentagem, quando há as duas medições.
-    pub fn gain(&self, game: &str) -> Option<i32> {
-        let measures = self.0.get(game)?;
+    pub fn gain(&self, game: GameId) -> Option<i32> {
+        let measures = self.0.get(&game)?;
         let (without, with) = (measures.without?, measures.with?);
         Some(((with.average / without.average - 1.0) * 100.0).round() as i32)
     }

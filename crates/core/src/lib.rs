@@ -1,6 +1,7 @@
 //! Lógica do RodaLeve, sem interface.
 pub mod download;
 pub mod edit;
+pub mod engine;
 pub mod fps;
 pub mod games;
 pub mod hardware;
