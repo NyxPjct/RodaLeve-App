@@ -21,6 +21,37 @@ pub struct Fps {
     pub average: f64,
     /// Média do 1% de quadros mais lentos: é onde se sente a travada.
     pub worst: f64,
+    /// Quem segurou o FPS, quando o medidor informa.
+    #[serde(default)]
+    pub limit: Option<Limit>,
+}
+
+/// O que impede o jogo de desenhar mais quadros.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Limit {
+    Gpu,
+    Cpu,
+    /// Limite de FPS ou sincronização com a tela.
+    Cap,
+}
+
+/// Taxas em que os jogos e as telas costumam ser travados.
+const COMMON_CAPS: [f64; 9] = [30.0, 60.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
+
+/// `gpu` e `cpu`: parte do tempo de cada quadro em que trabalharam, de 0 a 1.
+fn limit(average: f64, gpu: f64, cpu: f64) -> Limit {
+    if gpu >= 0.9 {
+        Limit::Gpu
+    } else if cpu < 0.8
+        || COMMON_CAPS
+            .iter()
+            .any(|cap| (average / cap - 1.0).abs() < 0.015)
+    {
+        Limit::Cap
+    } else {
+        Limit::Cpu
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -49,8 +80,10 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
         return Err(FpsError::NoFrames);
     };
     let program = column("ProcessID");
+    let any = |names: [&str; 2]| names.into_iter().find_map(&column);
+    let (gpu, cpu) = (any(["MsGPUBusy", "GPUBusy"]), any(["MsCPUBusy", "CPUBusy"]));
     // O jogo pode ter outras janelas, ou um iniciador com o mesmo nome: vale a que mais desenhou.
-    let mut windows: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
+    let mut windows: HashMap<(&str, &str), Vec<[Option<f64>; 3]>> = HashMap::new();
     for line in lines {
         let cells: Vec<&str> = line.split(',').collect();
         let (Some(window), Some(ms)) = (cells.get(window), cells.get(time)) else {
@@ -66,14 +99,16 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
             let frames = windows.entry((program, window)).or_default();
             // A pausa antes do primeiro quadro aconteceu fora da medição.
             if ms <= MAX_GAP_MS || !frames.is_empty() {
-                frames.push(ms);
+                let number = |at: Option<usize>| cells.get(at?)?.trim().parse::<f64>().ok();
+                frames.push([Some(ms), number(gpu), number(cpu)]);
             }
         }
     }
-    let mut frames = windows
+    let window = windows
         .into_values()
         .max_by_key(Vec::len)
         .unwrap_or_default();
+    let mut frames: Vec<f64> = window.iter().filter_map(|frame| frame[0]).collect();
     if frames.len() < min_frames.max(1) {
         return Err(FpsError::NoFrames);
     }
@@ -83,9 +118,19 @@ pub fn read_csv(csv: &str, min_frames: usize) -> Result<Fps, FpsError> {
     }
     let rate = |frames: &[f64]| 1000.0 * frames.len() as f64 / frames.iter().sum::<f64>();
     let slowest = frames.len().div_ceil(100);
+    let average = rate(&frames);
+    // Quadros que o medidor não acompanhou ficam de fora, desde que sejam poucos.
+    let watched: Vec<[f64; 3]> = window
+        .iter()
+        .filter_map(|frame| Some([frame[0]?, frame[1]?, frame[2]?]))
+        .collect();
+    let total = |at: usize| watched.iter().map(|frame| frame[at]).sum::<f64>();
+    let limit = (watched.len() * 2 > window.len())
+        .then(|| limit(average, total(1) / total(0), total(2) / total(0)));
     Ok(Fps {
-        average: rate(&frames),
+        average,
         worst: rate(&frames[..slowest]),
+        limit,
     })
 }
 

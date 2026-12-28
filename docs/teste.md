@@ -17,8 +17,18 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 4. Abra o jogo, volte ao mesmo lugar e meça de novo.
 5. Feche o jogo, clique em **Desfazer tudo** e confira se os gráficos voltaram.
 
+## Testar o Modo Monstro
+
+1. Abra o RodaLeve e espere o exame. Confira se as peças estão certas.
+2. Meça o jogo antes, como acima, com o modo leve desfeito.
+3. Feche o jogo, veja o que está marcado e clique em **Ligar Modo Monstro**.
+4. Meça de novo. A tela diz quem está segurando o FPS.
+5. Clique em **Voltar tudo ao que era** e confira o plano de energia e a aba Inicializar do Gerenciador
+   de Tarefas.
+
 ## O que anotar
 
+- O que o exame errou sobre as peças.
 - Placa de vídeo, processador e memória.
 - Quadros por segundo antes e depois.
 - Se o modo leve continuou valendo dentro de um servidor do FiveM ou do ArcaneMP.

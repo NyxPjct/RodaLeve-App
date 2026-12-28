@@ -47,6 +47,11 @@ fn main() {
             commands::install,
             commands::undo,
             commands::measure,
+            commands::exam,
+            commands::monster,
+            commands::turn_on,
+            commands::turn_off,
+            commands::open_link,
             commands::open_upscaler,
         ])
         .run(tauri::generate_context!())

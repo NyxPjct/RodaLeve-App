@@ -26,6 +26,13 @@
       "O ArcaneMP abre este mesmo jogo, então deve valer nos servidores dele também. Isso ainda não foi testado.",
   };
 
+  const limits = {
+    gpu: "A placa de vídeo está no limite. Um nível mais leve ajuda.",
+    cpu: "O processador está no limite. Gráfico mais leve quase não ajuda: feche programas e prefira servidores menos cheios.",
+    cap: "Algo limita o FPS, e não é falta de força. Veja a sincronização vertical e o limite de FPS no menu do jogo.",
+  };
+  let limit = $derived((game.level ? game.measures.with : game.measures.without)?.limit);
+
   async function run(what: typeof busy, action: () => Promise<View>) {
     busy = what;
     error = "";
@@ -132,6 +139,7 @@
         {:else}Mesma quantidade de quadros por segundo{/if}
       </p>
     {/if}
+    {#if limit}<p>{limits[limit]}</p>{/if}
     <div class="actions">
       <button disabled={busy !== null} onclick={() => run("measure", () => measure(game.id))}>
         {busy === "measure" ? "Medindo…" : "Medir agora"}

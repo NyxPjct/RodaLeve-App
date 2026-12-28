@@ -1,0 +1,299 @@
+use rodaleve_core::{
+    monster::Monster,
+    system::{Slot, System, Value},
+};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+
+/// Um Windows de mentira: guarda os ajustes e pode recusar alguns.
+#[derive(Clone, Default)]
+struct Fake(Arc<Mutex<State>>);
+
+#[derive(Default)]
+struct State {
+    values: BTreeMap<String, Value>,
+    refuse: Vec<String>,
+    laptop: bool,
+}
+
+impl Fake {
+    fn pc() -> Self {
+        let fake = Self::default();
+        fake.set("plano", Value::Text(BALANCED.into()));
+        fake
+    }
+    fn set(&self, slot: &str, value: Value) {
+        self.0.lock().unwrap().values.insert(slot.into(), value);
+    }
+    fn get(&self, slot: &str) -> Option<Value> {
+        self.0.lock().unwrap().values.get(slot).cloned()
+    }
+    fn all(&self) -> BTreeMap<String, Value> {
+        self.0.lock().unwrap().values.clone()
+    }
+    fn refuse(&self, slots: &[&str]) {
+        self.0.lock().unwrap().refuse = slots.iter().map(|s| s.to_string()).collect();
+    }
+}
+
+fn name(slot: &Slot) -> String {
+    match slot {
+        Slot::PowerPlan => "plano".into(),
+        Slot::User { name, .. } => name.clone(),
+    }
+}
+
+impl System for Fake {
+    fn read(&self, slot: &Slot) -> io::Result<Option<Value>> {
+        Ok(self.get(&name(slot)))
+    }
+    fn write(&self, slot: &Slot, value: Option<&Value>) -> io::Result<()> {
+        let mut state = self.0.lock().unwrap();
+        let name = name(slot);
+        if state.refuse.contains(&name) {
+            return Err(io::Error::other("recusado"));
+        }
+        match value {
+            Some(value) => state.values.insert(name, value.clone()),
+            None => state.values.remove(&name),
+        };
+        Ok(())
+    }
+    fn startup(&self) -> io::Result<Vec<String>> {
+        Ok(vec![
+            "Discord".into(),
+            "Teclado Gamer".into(),
+            "Navegador_5EFC0ECB77A7585FE9DC".into(),
+            "Cooperativa Opera".into(),
+        ])
+    }
+    fn is_laptop(&self) -> bool {
+        self.0.lock().unwrap().laptop
+    }
+}
+
+struct Pc {
+    windows: Fake,
+    monster: Monster,
+    dir: tempfile::TempDir,
+}
+
+fn pc() -> Pc {
+    let dir = tempfile::tempdir().unwrap();
+    let windows = Fake::pc();
+    let monster = Monster::new(Box::new(windows.clone()), dir.path().to_owned());
+    Pc {
+        windows,
+        monster,
+        dir,
+    }
+}
+
+impl Pc {
+    fn ids(&self) -> Vec<String> {
+        self.monster
+            .view()
+            .unwrap()
+            .tunings
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    }
+    fn record(&self) -> PathBuf {
+        self.dir.path().join("modo-monstro.json")
+    }
+}
+
+#[test]
+fn turns_everything_on_and_back_off() {
+    let pc = pc();
+    pc.windows.set("EnableTransparency", Value::Number(1));
+    let before = pc.windows.all();
+    assert!(!pc.monster.view().unwrap().on);
+
+    assert_eq!(pc.monster.turn_on(&pc.ids()).unwrap(), Vec::<String>::new());
+    let view = pc.monster.view().unwrap();
+    assert!(view.on);
+    assert!(view.tunings.iter().all(|t| t.done), "{:?}", view.tunings);
+    assert_eq!(pc.windows.get("plano"), Some(Value::Text(HIGH.into())));
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
+    assert_eq!(pc.windows.get("AppCaptureEnabled"), Some(Value::Number(0)));
+
+    assert_eq!(pc.monster.turn_off().unwrap(), Vec::<String>::new());
+    assert_eq!(pc.windows.all(), before);
+    assert!(!pc.monster.view().unwrap().on);
+    assert!(!pc.record().exists());
+}
+
+#[test]
+fn only_changes_what_was_chosen() {
+    let pc = pc();
+    pc.monster.turn_on(&["transparencia".into()]).unwrap();
+    assert_eq!(pc.windows.get("plano"), Some(Value::Text(BALANCED.into())));
+    assert_eq!(pc.windows.get("Discord"), None);
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
+}
+
+#[test]
+fn startup_programs_are_paused_like_the_task_manager_does() {
+    let pc = pc();
+    let view = pc.monster.view().unwrap();
+    let find = |id: &str| view.tunings.iter().find(|t| t.id == id).unwrap();
+    assert!(find("inicio:Discord").suggested);
+    assert!(
+        !find("inicio:Teclado Gamer").suggested,
+        "programa desconhecido só sai se a pessoa quiser"
+    );
+    assert!(
+        !find("inicio:Cooperativa Opera").suggested,
+        "não é o navegador Opera"
+    );
+    pc.monster.turn_on(&["inicio:Discord".into()]).unwrap();
+    let Some(Value::Bytes(bytes)) = pc.windows.get("Discord") else {
+        panic!()
+    };
+    assert_eq!((bytes.len(), &bytes[..4]), (12, &[3, 0, 0, 0][..]));
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.get("Discord"), None);
+}
+
+/// Já desligado no Gerenciador de Tarefas: não há o que mudar nem o que desfazer.
+#[test]
+fn already_paused_program_is_left_alone() {
+    let pc = pc();
+    let paused = Value::Bytes(vec![3, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9]);
+    pc.windows.set("Discord", paused.clone());
+    pc.monster.turn_on(&["inicio:Discord".into()]).unwrap();
+    assert_eq!(pc.windows.get("Discord"), Some(paused));
+    assert!(!pc.monster.view().unwrap().on);
+}
+
+#[test]
+fn what_the_person_changed_later_stays() {
+    let pc = pc();
+    pc.monster
+        .turn_on(&["transparencia".into(), "energia".into()])
+        .unwrap();
+    pc.windows.set("EnableTransparency", Value::Number(7));
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(7)));
+    assert_eq!(pc.windows.get("plano"), Some(Value::Text(BALANCED.into())));
+}
+
+#[test]
+fn turning_on_twice_still_goes_back_to_the_original() {
+    let pc = pc();
+    let before = pc.windows.all();
+    pc.monster.turn_on(&["energia".into()]).unwrap();
+    pc.monster.turn_on(&pc.ids()).unwrap();
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.all(), before);
+}
+
+/// Entre ligar duas vezes, a pessoa escolheu outro plano: é para ele que volta.
+#[test]
+fn the_latest_choice_is_the_one_restored() {
+    let pc = pc();
+    pc.monster.turn_on(&["energia".into()]).unwrap();
+    pc.windows.set("plano", Value::Text("economia".into()));
+    pc.monster.turn_on(&["energia".into()]).unwrap();
+    pc.monster.turn_off().unwrap();
+    assert_eq!(
+        pc.windows.get("plano"),
+        Some(Value::Text("economia".into()))
+    );
+}
+
+#[test]
+fn one_refused_change_does_not_stop_the_others() {
+    let pc = pc();
+    let before = pc.windows.all();
+    pc.windows.refuse(&["plano"]);
+    let problems = pc
+        .monster
+        .turn_on(&["energia".into(), "transparencia".into()])
+        .unwrap();
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("energia"), "{problems:?}");
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.all(), before);
+}
+
+#[test]
+fn failed_undo_can_be_tried_again() {
+    let pc = pc();
+    let before = pc.windows.all();
+    pc.monster.turn_on(&pc.ids()).unwrap();
+    pc.windows.refuse(&["plano"]);
+    assert_eq!(pc.monster.turn_off().unwrap().len(), 1);
+    assert!(pc.monster.view().unwrap().on);
+    pc.windows.refuse(&[]);
+    assert_eq!(pc.monster.turn_off().unwrap().len(), 0);
+    assert_eq!(pc.windows.all(), before);
+}
+
+/// Sem conseguir guardar o valor antigo, nada pode mudar.
+#[test]
+fn nothing_changes_when_the_record_cannot_be_saved() {
+    let pc = pc();
+    let before = pc.windows.all();
+    std::fs::create_dir(pc.record()).unwrap();
+    assert!(pc.monster.turn_on(&pc.ids()).is_err());
+    assert_eq!(pc.windows.all(), before);
+}
+
+#[test]
+fn broken_record_is_explained_and_nothing_is_touched() {
+    let pc = pc();
+    std::fs::write(pc.record(), "{").unwrap();
+    let before = pc.windows.all();
+    assert!(pc.monster.turn_on(&pc.ids_unchecked()).is_err());
+    assert!(pc.monster.turn_off().is_err());
+    assert_eq!(pc.windows.all(), before);
+    let view = pc.monster.view().unwrap();
+    assert!(view.problem.unwrap().contains("registro"));
+}
+
+impl Pc {
+    fn ids_unchecked(&self) -> Vec<String> {
+        vec!["energia".into()]
+    }
+}
+
+#[test]
+fn a_laptop_is_not_told_to_burn_its_battery() {
+    let pc = pc();
+    pc.windows.0.lock().unwrap().laptop = true;
+    let view = pc.monster.view().unwrap();
+    assert!(
+        !view
+            .tunings
+            .iter()
+            .find(|t| t.id == "energia")
+            .unwrap()
+            .suggested
+    );
+}
+
+#[test]
+fn startup_names_are_shown_without_codes() {
+    let view = pc().monster.view().unwrap();
+    let shown = |id: &str| {
+        view.tunings
+            .iter()
+            .find(|t| t.id == id)
+            .unwrap()
+            .name
+            .clone()
+    };
+    assert_eq!(shown("inicio:Navegador_5EFC0ECB77A7585FE9DC"), "Navegador");
+    assert_eq!(shown("inicio:Teclado Gamer"), "Teclado Gamer");
+}

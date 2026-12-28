@@ -2,10 +2,12 @@
   import { onMount } from "svelte";
   import { levelName, view as load, type GameId, type View } from "./api";
   import GamePage from "./Game.svelte";
+  import MonsterPage from "./Monster.svelte";
   import Upscaler from "./Upscaler.svelte";
 
   let view = $state<View | null>(null);
-  let page = $state<GameId | "others">("fivem");
+  let page = $state<GameId | "monster" | "others">("monster");
+  let monsterOn = $state(false);
   let error = $state("");
 
   let game = $derived(view?.games.find((game) => game.id === page));
@@ -25,9 +27,15 @@
 <svelte:window onfocus={refresh} />
 
 <div class="app">
-  <nav aria-label="Jogos">
+  <nav aria-label="Páginas">
     <h1>RodaLeve</h1>
     <ul>
+      <li>
+        <button aria-current={page === "monster" ? "page" : undefined} onclick={() => (page = "monster")}>
+          Modo Monstro
+          <span>{monsterOn ? "Ligado" : "Seu PC inteiro"}</span>
+        </button>
+      </li>
       {#each view?.games ?? [] as item (item.id)}
         <li>
           <button aria-current={page === item.id ? "page" : undefined} onclick={() => (page = item.id)}>
@@ -57,7 +65,9 @@
 
   <main>
     {#if error}<p class="notice error" role="alert">{error}</p>{/if}
-    {#if page === "others"}
+    {#if page === "monster" && view}
+      <MonsterPage {view} onview={(next) => (view = next)} onstate={(on) => (monsterOn = on)} />
+    {:else if page === "others"}
       <Upscaler />
     {:else if game}
       {#key game.id}

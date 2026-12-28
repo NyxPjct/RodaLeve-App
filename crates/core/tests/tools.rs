@@ -54,6 +54,7 @@ fn compares_before_and_after() {
     let sample = |average| fps::Fps {
         average,
         worst: average / 2.0,
+        limit: None,
     };
     log.add(GameId::FiveM, None, sample(30.0));
     assert_eq!(log.gain(GameId::FiveM), None);
@@ -136,4 +137,54 @@ fn leaving_the_game_during_the_measure_is_noticed() {
     csv += &"jogo.exe,0x1,16.0\n".repeat(1200);
     csv += "jogo.exe,0x1,10000.0\n";
     assert!(matches!(fps::read_csv(&csv, 60), Err(FpsError::Paused)));
+}
+
+#[test]
+fn finds_who_is_holding_the_fps_back() {
+    use fps::Limit;
+    let run = |frame: f64, cpu: f64, gpu: f64| {
+        let mut csv = "Application,SwapChainAddress,MsBetweenPresents,MsBetweenAppStart,MsCPUBusy,MsGPUBusy\n".to_owned();
+        csv += &format!("jogo.exe,0x1,{frame},{frame},{cpu},{gpu}\n").repeat(300);
+        fps::read_csv(&csv, 60).unwrap().limit
+    };
+    assert_eq!(run(25.0, 8.0, 24.6), Some(Limit::Gpu));
+    assert_eq!(run(22.0, 21.8, 12.0), Some(Limit::Cpu));
+    // 60 cravados com a placa folgada: é um limite de FPS, e não falta de força.
+    assert_eq!(run(16.67, 16.5, 7.0), Some(Limit::Cap));
+    assert_eq!(run(13.0, 5.0, 6.0), Some(Limit::Cap));
+    // Placa no talo a 60 continua sendo a placa.
+    assert_eq!(run(16.67, 9.0, 16.4), Some(Limit::Gpu));
+}
+
+#[test]
+fn old_measures_without_the_culprit_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("medidas.json");
+    fs::write(
+        &path,
+        r#"{"fivem":{"without":{"average":30.0,"worst":12.0},"with":null,"level":null}}"#,
+    )
+    .unwrap();
+    let fps = fps::Log::load(&path)
+        .unwrap()
+        .get(GameId::FiveM)
+        .without
+        .unwrap();
+    assert_eq!((fps.average, fps.limit), (30.0, None));
+}
+
+/// O medidor escreve NA em quadros que não conseguiu acompanhar.
+#[test]
+fn a_few_unknown_frames_do_not_hide_the_culprit() {
+    let mut csv =
+        "Application,SwapChainAddress,FrameTime,CPUBusy,GPUBusy\njogo.exe,0x1,25.0,NA,NA\n"
+            .to_owned();
+    csv += &"jogo.exe,0x1,25.0,8.0,24.6\n".repeat(200);
+    assert_eq!(
+        fps::read_csv(&csv, 60).unwrap().limit,
+        Some(fps::Limit::Gpu)
+    );
+    let unknown = "Application,SwapChainAddress,FrameTime,CPUBusy,GPUBusy\n".to_owned()
+        + &"jogo.exe,0x1,25.0,NA,NA\n".repeat(200);
+    assert_eq!(fps::read_csv(&unknown, 60).unwrap().limit, None);
 }

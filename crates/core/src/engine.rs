@@ -1,11 +1,15 @@
 //! Junta tudo o que a tela precisa.
 
 use crate::{
+    exam::{self, Part, Stick},
+    facts,
     fps::{Fps, Log, Measures},
     games::{Folders, GameId, Level},
     hardware::Pc,
     light::{Light, LightError},
+    monster::{Monster, MonsterError, MonsterView},
     process::{self, Process},
+    system::{System, Windows},
     verdict::{Verdict, judge},
 };
 use serde::Serialize;
@@ -19,6 +23,8 @@ pub enum EngineError {
     NotOpen(GameId),
     #[error(transparent)]
     Light(#[from] LightError),
+    #[error(transparent)]
+    Monster(#[from] MonsterError),
     #[error("Não consegui acessar os dados do RodaLeve: {0}")]
     Io(#[from] io::Error),
 }
@@ -58,6 +64,14 @@ pub struct View {
     pub games: Vec<GameView>,
 }
 
+/// O resultado do exame do PC.
+#[derive(Debug, Clone, Serialize)]
+pub struct Exam {
+    pub parts: Vec<Part>,
+    /// Encaixes de memória da placa-mãe, com `None` nos vazios.
+    pub slots: Vec<Option<Stick>>,
+}
+
 /// Um jogo aberto, pronto para medir, e o nível em uso nele.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -68,6 +82,8 @@ pub struct Target {
 
 pub struct Engine {
     light: Light,
+    monster: Monster,
+    data: PathBuf,
     pc: Option<Pc>,
     measures: PathBuf,
     find: FindProcesses,
@@ -80,7 +96,9 @@ impl Engine {
             .ok();
         Self {
             measures: data.join("medidas.json"),
-            light: Light::new(folders, data),
+            light: Light::new(folders, data.clone()),
+            monster: Monster::new(Box::new(Windows), data.clone()),
+            data,
             pc,
             find: Box::new(process::find),
         }
@@ -92,6 +110,12 @@ impl Engine {
         find: impl Fn(&[&str]) -> io::Result<Vec<Process>> + Send + Sync + 'static,
     ) -> Self {
         self.find = Box::new(find);
+        self
+    }
+
+    /// Troca o Windows em que o Modo Monstro mexe.
+    pub fn with_system(mut self, system: Box<dyn System>) -> Self {
+        self.monster = Monster::new(system, self.data.clone());
         self
     }
 
@@ -181,5 +205,57 @@ impl Engine {
         let mut log = self.log();
         log.add(target.game, target.level, fps);
         Ok(log.save(&self.measures)?)
+    }
+
+    /// Demora cerca de três segundos. `None`: não deu para analisar este PC.
+    pub fn exam(&self) -> Option<Exam> {
+        let pc = self.pc.as_ref()?;
+        let facts = facts::collect(Some(pc));
+        Some(Exam {
+            parts: exam::examine(pc, &facts),
+            slots: facts.slots,
+        })
+    }
+
+    fn has_light(&self, game: GameId) -> bool {
+        // Registro estragado conta como instalado, para não ser ignorado em silêncio.
+        !matches!(self.light.level(game), Ok(None))
+    }
+
+    /// Ligado quando existe algo a desfazer, no Windows ou nos jogos.
+    pub fn monster(&self) -> Result<MonsterView> {
+        let mut view = self.monster.view()?;
+        view.on |= GameId::ALL.into_iter().any(|game| self.has_light(game));
+        Ok(view)
+    }
+
+    /// Prepara o Windows e os jogos escolhidos. Devolve o que não deu certo, sem parar o resto.
+    pub fn turn_on(&self, tunings: &[String], games: &[GameId]) -> Result<Vec<String>> {
+        let mut problems = self.monster.turn_on(tunings)?;
+        for &game in games.iter().filter(|game| !self.has_light(**game)) {
+            let level = self
+                .pc
+                .as_ref()
+                .map_or(Level::Lighter, |pc| judge(game, pc).level);
+            if let Err(error) = self.install(game, level) {
+                problems.push(format!("{}: {error}", game.name()));
+            }
+        }
+        Ok(problems)
+    }
+
+    /// Volta tudo o que o RodaLeve mudou, no Windows e nos jogos.
+    pub fn turn_off(&self) -> Result<Vec<String>> {
+        let mut problems = Vec::new();
+        for game in GameId::ALL.into_iter().filter(|game| self.has_light(*game)) {
+            if let Err(error) = self.undo(game) {
+                problems.push(format!("{}: {error}", game.name()));
+            }
+        }
+        match self.monster.turn_off() {
+            Ok(refused) => problems.extend(refused),
+            Err(error) => problems.push(error.to_string()),
+        }
+        Ok(problems)
     }
 }

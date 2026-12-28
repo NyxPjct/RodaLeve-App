@@ -4,6 +4,7 @@ use rodaleve_core::{
     games::{Folders, GameId, Level},
     hardware::{Gpu, Pc},
     process::{Process, matches},
+    system::{Slot, System, Value},
     verdict::Rating,
 };
 use std::{fs, sync::Mutex};
@@ -137,6 +138,7 @@ fn measures_only_the_game_window_and_remembers_the_level() {
             Fps {
                 average: 20.0,
                 worst: 9.0,
+                limit: None,
             },
         )
         .unwrap();
@@ -151,6 +153,7 @@ fn measures_only_the_game_window_and_remembers_the_level() {
             Fps {
                 average: 38.0,
                 worst: 21.0,
+                limit: None,
             },
         )
         .unwrap();
@@ -202,4 +205,85 @@ fn a_broken_record_only_blocks_its_own_game() {
             .contains("originais")
     );
     assert_eq!(view.games[1].problem, None);
+}
+
+/// Um Windows que aceita tudo e só guarda o plano de energia.
+#[derive(Clone, Default)]
+struct Accepts(std::sync::Arc<std::sync::Mutex<Vec<(Slot, Value)>>>);
+impl System for Accepts {
+    fn read(&self, slot: &Slot) -> std::io::Result<Option<Value>> {
+        let values = self.0.lock().unwrap();
+        Ok(values
+            .iter()
+            .find(|(s, _)| s == slot)
+            .map(|(_, v)| v.clone()))
+    }
+    fn write(&self, slot: &Slot, value: Option<&Value>) -> std::io::Result<()> {
+        let mut values = self.0.lock().unwrap();
+        values.retain(|(s, _)| s != slot);
+        values.extend(value.map(|v| (slot.clone(), v.clone())));
+        Ok(())
+    }
+    fn startup(&self) -> std::io::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    fn is_laptop(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn monster_mode_prepares_windows_and_games_and_undoes_both() {
+    let Home { dir, engine, .. } = home();
+    let windows = Accepts::default();
+    let engine = engine.with_system(Box::new(windows.clone()));
+    let file = dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
+    let before = fs::read(&file).unwrap();
+
+    let problems = engine
+        .turn_on(&["transparencia".into()], &[GameId::FiveM])
+        .unwrap();
+    assert_eq!(problems, Vec::<String>::new());
+    assert!(engine.monster().unwrap().on);
+    assert!(engine.view().unwrap().games[0].holds);
+    assert_ne!(fs::read(&file).unwrap(), before);
+
+    assert_eq!(engine.turn_off().unwrap(), Vec::<String>::new());
+    assert!(!engine.monster().unwrap().on);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert!(windows.0.lock().unwrap().is_empty());
+}
+
+/// Quem já escolheu um nível no jogo continua com ele.
+#[test]
+fn monster_mode_keeps_the_level_already_chosen() {
+    let Home {
+        dir: _dir, engine, ..
+    } = home();
+    let engine = engine.with_system(Box::new(Accepts::default()));
+    engine.install(GameId::FiveM, Level::Lightest).unwrap();
+    engine.turn_on(&[], &[GameId::FiveM]).unwrap();
+    assert_eq!(engine.view().unwrap().games[0].level, Some(Level::Lightest));
+}
+
+#[test]
+fn an_open_game_does_not_stop_the_rest_of_monster_mode() {
+    let Home {
+        dir: _dir, engine, ..
+    } = home();
+    let windows = Accepts::default();
+    let engine = engine
+        .with_system(Box::new(windows.clone()))
+        .with_processes(|_| {
+            Ok(vec![Process {
+                id: 1,
+                name: "FiveM.exe".into(),
+            }])
+        });
+    let problems = engine
+        .turn_on(&["transparencia".into()], &[GameId::FiveM])
+        .unwrap();
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("Feche o FiveM"), "{problems:?}");
+    assert_eq!(windows.0.lock().unwrap().len(), 1);
 }

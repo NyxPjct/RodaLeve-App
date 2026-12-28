@@ -2,9 +2,11 @@
 
 use rodaleve_core::{
     download::{self, Package},
-    engine::{Engine, View},
+    engine::{Engine, Exam, View},
+    exam::Link,
     fps,
     games::{GameId, Level},
+    monster::MonsterView,
     upscale,
 };
 use serde::Serialize;
@@ -93,6 +95,68 @@ pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
                 .map_err(message)
         })
         .await
+}
+
+/// Situação depois de ligar ou desligar o Modo Monstro.
+#[derive(Serialize)]
+pub struct Changed {
+    view: View,
+    monster: MonsterView,
+    problems: Vec<String>,
+}
+
+fn changed(engine: &Engine, problems: Vec<String>) -> Reply<Changed> {
+    Ok(Changed {
+        view: engine.view().map_err(message)?,
+        monster: engine.monster().map_err(message)?,
+        problems,
+    })
+}
+
+#[tauri::command]
+pub async fn exam(state: State<'_, App>) -> Reply<Option<Exam>> {
+    state.run(|engine| Ok(engine.exam())).await
+}
+
+#[tauri::command]
+pub async fn monster(state: State<'_, App>) -> Reply<MonsterView> {
+    state.run(|engine| engine.monster().map_err(message)).await
+}
+
+#[tauri::command]
+pub async fn turn_on(
+    state: State<'_, App>,
+    tunings: Vec<String>,
+    games: Vec<GameId>,
+) -> Reply<Changed> {
+    let _busy = state.changing.lock().await;
+    state
+        .run(move |engine| {
+            let problems = engine.turn_on(&tunings, &games).map_err(message)?;
+            changed(engine, problems)
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn turn_off(state: State<'_, App>) -> Reply<Changed> {
+    let _busy = state.changing.lock().await;
+    state
+        .run(|engine| {
+            let problems = engine.turn_off().map_err(message)?;
+            changed(engine, problems)
+        })
+        .await
+}
+
+/// Abre uma das páginas conhecidas; a tela não escolhe o endereço.
+#[tauri::command]
+pub fn open_link(link: Link) -> Reply<()> {
+    Command::new("explorer.exe")
+        .arg(link.address())
+        .spawn()
+        .map(drop)
+        .map_err(message)
 }
 
 #[tauri::command]

@@ -84,7 +84,7 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> LightError + '_ {
 }
 
 /// `None` se o arquivo não existe.
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -111,7 +111,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
-fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
+pub(crate) fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
     match content {
         Some(bytes) => write(path, bytes),
         None => match fs::remove_file(path) {

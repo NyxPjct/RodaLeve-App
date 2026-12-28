@@ -1,7 +1,14 @@
 # RodaLeve
 
-Programa gratuito e de código aberto que deixa jogos pesados mais leves em PCs fracos. Você instala o
-modo leve no jogo com um clique e desfaz com outro.
+Programa gratuito e de código aberto que tira de um PC fraco tudo o que ele tem para jogar.
+
+- **Modo Monstro**: examina o PC peça por peça, diz o que arrumar primeiro e prepara o Windows e os jogos
+  com um clique.
+- **Modo leve**: deixa um jogo mais leve que o mínimo do menu dele.
+- **Medir agora**: mostra o FPS antes e depois, e se quem segura é a placa de vídeo, o processador ou um
+  limite de FPS.
+
+Outro clique desfaz tudo.
 
 | Jogo | O que o RodaLeve faz | Servidores |
 |---|---|---|
@@ -21,12 +28,16 @@ O GTA V Enhanced ainda não é compatível.
 
 ## O que ele muda no seu PC
 
-Só os arquivos de configuração do jogo na pasta do seu usuário. No Hogwarts Legacy, ele também cria o
+**Nos jogos:** só os arquivos de configuração na pasta do seu usuário. No Hogwarts Legacy, ele também cria o
 `Engine.ini` se não existir. Ele guarda uma cópia antes de mexer, em
 `%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. Não altera os arquivos do jogo nem entra nele
 enquanto roda.
 
-Antes de desinstalar o RodaLeve, clique em **Desfazer tudo** em cada jogo.
+**No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: plano de energia,
+gravação de jogos da Xbox, Modo de Jogo, transparência e programas que abrem sozinhos. Ele não troca
+driver, não faz overclock e não desliga antivírus nem serviços.
+
+Antes de desinstalar o RodaLeve, clique em **Voltar tudo ao que era**, no Modo Monstro.
 
 O medidor é o [PresentMon](https://github.com/GameTechDev/PresentMon), da Intel. Ele precisa da permissão
 de administrador do Windows. O PresentMon e o Magpie são baixados das páginas oficiais, em versão fixa e
