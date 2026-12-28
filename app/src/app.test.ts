@@ -162,3 +162,11 @@ test("atualiza quando a pessoa volta ao app", async () => {
   window.dispatchEvent(new Event("focus"));
   expect(await screen.findByText(/Feche o FiveM para instalar/)).toBeVisible();
 });
+
+test("sem analisar o PC, não diz que um nível é o indicado", async () => {
+  answers.view = () => ({ ...viewWith({ verdict: null }), pc: null });
+  render(App);
+  expect(await screen.findByText(/Não consegui analisar este PC/)).toBeVisible();
+  expect(screen.queryByText("Indicado para o seu PC")).toBeNull();
+  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeEnabled();
+});

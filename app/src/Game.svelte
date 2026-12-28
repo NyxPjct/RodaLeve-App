@@ -79,7 +79,7 @@
             />
             <span class="name">{option.name}</span>
             <span>{option.about}</span>
-            {#if option.id === recommended}<span class="tip">Indicado para o seu PC</span>{/if}
+            {#if option.id === game.verdict?.level}<span class="tip">Indicado para o seu PC</span>{/if}
           </label>
         {/each}
       </div>

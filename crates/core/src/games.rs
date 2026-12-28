@@ -191,6 +191,10 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
             ["0.500000", "0.000000", "0.000000"],
         ),
         ("Shadow_Distance", ["1.000000", "0.500000", "0.100000"]),
+        ("PedLodBias", ["0.000000"; 3]),
+        ("VehicleLodBias", ["0.000000"; 3]),
+        ("MaxLodScale", ["0.000000"; 3]),
+        ("MotionBlurStrength", ["0.000000"; 3]),
     ]
     .map(|(key, values)| tweak("graphics", key, values, Rule::AtMost))
     .into();
@@ -207,10 +211,6 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
         "WaterQuality",
         "GrassQuality",
         "Shadow_SoftShadows",
-        "PedLodBias",
-        "VehicleLodBias",
-        "MaxLodScale",
-        "MotionBlurStrength",
     ] {
         tweaks.push(tweak("graphics", key, ["0"; 3], Rule::AtMost));
     }
