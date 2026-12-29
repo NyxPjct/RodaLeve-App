@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { levelName, view as load, type GameId, type View } from "./api";
+  import { levelName, onGuard, view as load, type GameId, type View } from "./api";
   import GamePage from "./Game.svelte";
   import MonsterPage from "./Monster.svelte";
   import Upscaler from "./Upscaler.svelte";
@@ -21,7 +21,12 @@
       error = String(reason);
     }
   }
-  onMount(refresh);
+  onMount(() => {
+    void refresh();
+    // O vigia pode ter colocado o modo leve em um jogo.
+    const stop = onGuard(refresh);
+    return () => void stop.then((off) => off());
+  });
 </script>
 
 <svelte:window onfocus={refresh} />

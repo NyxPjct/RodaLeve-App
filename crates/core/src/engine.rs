@@ -319,8 +319,8 @@ impl Engine {
     /// Ligado quando existe algo a desfazer, no Windows ou nos jogos.
     pub fn monster(&self) -> Result<MonsterView> {
         let mut view = self.monster.view()?;
-        let guard = self.guard.view();
-        view.on |= guard.on || self.games().iter().any(|game| self.has_light(game));
+        let on = self.guard.is_on();
+        view.on |= on || self.games().iter().any(|game| self.has_light(game));
         let own = |id: &str, name: &str, about, done| Tuning {
             id: id.to_owned(),
             name: name.to_owned(),
@@ -335,13 +335,13 @@ impl Engine {
                     GUARD,
                     "Vigia dos jogos",
                     "Quando qualquer jogo abre, passa a força do PC para ele e segura o resto.",
-                    guard.on,
+                    on,
                 ),
                 own(
                     AUTO_LIGHT,
                     "Modo leve automático",
                     "Deixa o modo leve pronto antes de o jogo abrir e coloca de volta se o jogo trocar.",
-                    guard.on && guard.auto_light,
+                    self.guard.is_auto_light(),
                 ),
             ],
         );

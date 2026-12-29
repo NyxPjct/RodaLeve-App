@@ -14,6 +14,8 @@
     type State,
     type View,
   } from "./api";
+  import Card from "./Card.svelte";
+  import GuardPanel from "./Guard.svelte";
   import Xray from "./Xray.svelte";
 
   let {
@@ -40,6 +42,8 @@
     games: games.filter((g) => !g.level && (picked.get(g.id) ?? true)).map((g) => g.id),
   });
 
+  /** As placas da família da RX 580, que aceitam os mesmos ajustes. */
+  let card = $derived(/\bRX ?(4[678]0|5[789]0)\b/i.exec(view.pc?.gpu ?? "")?.[0]);
   let some = $derived(wanted.tunings.length + wanted.games.length > 0);
 
   const states: Record<State, string> = {
@@ -60,6 +64,11 @@
     onstate(next.on);
   }
 
+  const reload = () =>
+    load().then(show, (reason) => {
+      problems = [String(reason)];
+    });
+
   async function check() {
     busy = "exam";
     try {
@@ -72,11 +81,7 @@
   }
 
   onMount(async () => {
-    try {
-      show(await load());
-    } catch (reason) {
-      problems = [String(reason)];
-    }
+    await reload();
     await check();
   });
 
@@ -129,8 +134,8 @@
       {:else}{held} coisas seguram o seu PC{/if}
     </p>
     <p>
-      Ele tira da máquina tudo o que ela tem. Só não transforma peça antiga em peça nova: quando o caminho
-      for trocar uma, ele diz qual.
+      Quando o jogo abre, a força do PC vai toda para ele e o resto espera. O que nem assim resolver, o exame diz qual
+      peça segura.
     </p>
     <div class="actions">
       {#if !monster?.on || some}<button
@@ -158,6 +163,8 @@
   </div>
 {/if}
 
+<GuardPanel stamp={monster?.on} onchange={reload} />
+
 {#if exam}
   <section aria-labelledby="parts">
     <div class="line">
@@ -183,6 +190,8 @@
     </ul>
   </section>
 {/if}
+
+{#if card}<Card {card} />{/if}
 
 <section aria-labelledby="tunings">
   <h3 id="tunings">O que o Modo Monstro liga</h3>

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type GameId = "fivem" | "gta-v" | "hogwarts";
+/** `fivem`, `gta-v`, `hogwarts` ou `unreal:` e o nome da pasta do jogo. */
+export type GameId = string;
 export type Level = "light" | "lighter" | "lightest";
 export type Rating = "good" | "fair" | "poor" | "unlikely" | "unknown";
 /** `worst` é a média do 1% de quadros mais lentos. */
@@ -42,6 +43,32 @@ export type Tuning = { id: string; name: string; about: string; done: boolean; s
 export type Monster = { on: boolean; tunings: Tuning[]; problem: string | null };
 export type Changed = { view: View; monster: Monster; problems: string[] };
 
+/** O que fazer com um programa enquanto o jogo está na frente. */
+export type Care = "leave" | "slow" | "stop";
+export type GuardProgram = { name: string; exe: string; ram_mb: number; care: Care; chosen: boolean };
+export type Guard = {
+  on: boolean;
+  auto_light: boolean;
+  /** `away`: a pessoa saiu do jogo por um momento. */
+  playing: {
+    name: string;
+    exe: string;
+    away: boolean;
+    freed_mb: number;
+    held: { name: string; how: Care; count: number }[];
+  } | null;
+  last: { name: string; exe: string; minutes: number; held: string[]; freed_mb: number } | null;
+  programs: GuardProgram[];
+  lightened: string[];
+};
+
+export const guard = () => invoke<Guard>("guard");
+export const setGuard = (on: boolean) => invoke<Guard>("set_guard", { on });
+export const setAutoLight = (on: boolean) => invoke<Guard>("set_auto_light", { on });
+export const chooseCare = (exe: string, care: Care | null) => invoke<Guard>("choose_care", { exe, care });
+export const markGame = (exe: string, isGame: boolean | null) => invoke<Guard>("mark_game", { exe, isGame });
+export const onGuard = (then: () => void) => listen("guard", then);
+export const openAmd = () => invoke<void>("open_amd");
 export const exam = () => invoke<Exam | null>("exam");
 export const monster = () => invoke<Monster>("monster");
 export const turnOn = (tunings: string[], games: GameId[]) =>

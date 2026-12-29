@@ -22,6 +22,10 @@ struct State {
     /// O registro no disco na hora de cada mudança.
     record_at_press: Vec<String>,
     record: std::path::PathBuf,
+    /// Quantas vezes olhou todos os programas.
+    looks: u32,
+    /// Quantas vezes pediu a um programa que não deixa.
+    denied: u32,
 }
 
 #[derive(Clone, Default)]
@@ -35,7 +39,9 @@ impl Desk for Fake {
         self.0.lock().unwrap().front
     }
     fn programs(&self) -> io::Result<Vec<Program>> {
-        Ok(self.0.lock().unwrap().programs.clone())
+        let mut state = self.0.lock().unwrap();
+        state.looks += 1;
+        Ok(state.programs.clone())
     }
     fn read(&self, id: u32, _: u64) -> io::Result<Before> {
         assert!(!self.0.lock().unwrap().pressed.contains_key(&id));
@@ -44,6 +50,7 @@ impl Desk for Fake {
     fn press(&self, held: &Held) -> io::Result<()> {
         let mut state = self.0.lock().unwrap();
         if state.refuse.contains(&held.id) {
+            state.denied += 1;
             return Err(io::Error::other("recusado"));
         }
         let record = std::fs::read_to_string(&state.record).unwrap_or_default();
@@ -468,4 +475,55 @@ fn nothing_is_held_when_the_record_cannot_be_saved() {
     home.front(GAME);
     home.ticks(3);
     assert!(home.pressed().is_empty());
+}
+
+/// Olhar todos os programas custa processador, e o vigia existe para sobrar processador.
+#[test]
+fn it_hardly_works_when_nothing_changes() {
+    let home = home();
+    let looks = |seconds| {
+        let before = home.windows.0.lock().unwrap().looks;
+        home.ticks(seconds);
+        home.windows.0.lock().unwrap().looks - before
+    };
+    home.front(30);
+    home.ticks(1);
+    assert!(looks(50) <= 10, "sem jogo");
+    home.front(GAME);
+    home.ticks(1);
+    assert!(looks(50) <= 11, "com o jogo na frente");
+    home.front(30);
+    home.ticks(1);
+    assert!(looks(50) <= 10, "com o jogo aberto atrás");
+}
+
+#[test]
+fn the_multiplayer_launcher_is_not_slowed_down() {
+    let home = home();
+    home.set(|state| {
+        state.programs.retain(|p| p.id < 30);
+        for (id, name) in [(60, "HogwartsMPLauncher.exe"), (61, "cef_subprocess.exe")] {
+            state.programs.push(Program {
+                ram_mb: 900,
+                ..program(id, 1, &format!(r"D:\ArcaneMP\{name}"))
+            });
+        }
+        state
+            .programs
+            .push(program(GAME, 20, r"D:\Jogos\HogwartsLegacy.exe"));
+    });
+    home.front(GAME);
+    home.ticks(1);
+    assert_eq!(home.playing().unwrap().name, "Hogwarts Legacy");
+    assert_eq!(home.pressed(), [(GAME, How::Boost)]);
+}
+
+/// Um jogo com antitrapaça pode recusar. Insistir não muda a resposta e chama atenção.
+#[test]
+fn a_no_is_accepted_the_first_time() {
+    let home = home();
+    home.set(|state| state.refuse = vec![31, GAME]);
+    home.front(GAME);
+    home.ticks(60);
+    assert_eq!(home.windows.0.lock().unwrap().denied, 2);
 }

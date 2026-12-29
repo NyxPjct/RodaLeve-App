@@ -2,15 +2,17 @@ import { render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
-import type { Exam, Game, Monster, View } from "./api";
+import type { Exam, Game, Guard, Monster, View } from "./api";
 
 const invoke = vi.hoisted(() => vi.fn());
-const listeners = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>());
+type Listener = (event: { payload: unknown }) => void;
+const listeners = vi.hoisted(() => new Map<string, Set<Listener>>());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (name: string, then: (event: { payload: unknown }) => void) => {
-    listeners.set(name, then);
-    return () => listeners.delete(name);
+  listen: async (name: string, then: Listener) => {
+    const all = listeners.get(name) ?? new Set();
+    listeners.set(name, all.add(then));
+    return () => all.delete(then);
   },
 }));
 
@@ -37,7 +39,7 @@ const viewWith = (fivem: Partial<Game> = {}): View => ({
 
 let answers: Record<string, () => unknown>;
 beforeEach(() => {
-  answers = { view: () => viewWith(), monster: () => monsterWith(), exam: () => exam };
+  answers = { view: () => viewWith(), monster: () => monsterWith(), exam: () => exam, guard: () => guardWith() };
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => answers[command]?.());
 });
@@ -80,6 +82,98 @@ const monsterWith = (more: Partial<Monster> = {}): Monster => ({
   ],
   problem: null,
   ...more,
+});
+
+const guardWith = (more: Partial<Guard> = {}): Guard => ({
+  on: true,
+  auto_light: true,
+  playing: null,
+  last: null,
+  programs: [
+    { name: "chrome", exe: "chrome.exe", ram_mb: 1840, care: "stop", chosen: false },
+    { name: "Discord", exe: "Discord.exe", ram_mb: 412, care: "leave", chosen: false },
+  ],
+  lightened: [],
+  ...more,
+});
+
+test("o vigia mostra o jogo que está com a força do PC e se atualiza sozinho", async () => {
+  render(App);
+  expect(await screen.findByText("De olho")).toBeVisible();
+  answers.guard = () =>
+    guardWith({
+      playing: {
+        name: "FiveM",
+        exe: "FiveM_GTAProcess.exe",
+        away: false,
+        freed_mb: 1536,
+        held: [
+          { name: "chrome", how: "stop", count: 12 },
+          { name: "OneDrive", how: "slow", count: 1 },
+        ],
+      },
+    });
+  listeners.get("guard")!.forEach((then) => then({ payload: null }));
+  expect(await screen.findByText("FiveM com toda a força")).toBeVisible();
+  expect(screen.getByText(/2 programas segurados e 1,5 GB de memória para o jogo/)).toBeVisible();
+  expect(screen.getByText("chrome, parado por trás")).toBeVisible();
+});
+
+test("a pessoa escolhe o que fazer com um programa", async () => {
+  answers.choose_care = () => guardWith();
+  render(App);
+  await userEvent.click(await screen.findByText(/^Escolher o que fazer/));
+  const discord = screen.getByRole("combobox", { name: "O que fazer com Discord" });
+  expect(discord).toHaveValue("leave");
+  await userEvent.selectOptions(discord, "Segurar");
+  expect(calls("choose_care")).toEqual([["choose_care", { exe: "Discord.exe", care: "slow" }]]);
+});
+
+test("desligar o vigia atualiza o Modo Monstro", async () => {
+  answers.monster = () => monsterWith({ on: true });
+  answers.set_guard = () => guardWith({ on: false });
+  render(App);
+  const before = await screen.findByRole("button", { name: "Desligar vigia" });
+  const loads = calls("monster").length;
+  await userEvent.click(before);
+  expect(calls("set_guard")).toEqual([["set_guard", { on: false }]]);
+  expect(await screen.findByText("Desligado")).toBeVisible();
+  expect(calls("monster").length).toBeGreaterThan(loads);
+});
+
+test("corrige o que não é jogo na última partida", async () => {
+  answers.guard = () =>
+    guardWith({ last: { name: "editor", exe: "editor.exe", minutes: 42, held: ["chrome", "OneDrive"], freed_mb: 0 } });
+  answers.mark_game = () => guardWith();
+  render(App);
+  expect(await screen.findByText(/editor, 42 min/)).toHaveTextContent("Segurou chrome e OneDrive.");
+  await userEvent.click(screen.getByRole("button", { name: "editor não é um jogo" }));
+  expect(calls("mark_game")).toEqual([["mark_game", { exe: "editor.exe", isGame: false }]]);
+});
+
+test("os ajustes da placa só aparecem para quem tem a família da RX 580", async () => {
+  const view = viewWith();
+  answers.view = () => ({ ...view, pc: { ...view.pc!, gpu: "Radeon RX 580 Series" } });
+  answers.open_amd = () => Promise.reject("Não achei o AMD Software neste PC.");
+  const { unmount } = render(App);
+  expect(await screen.findByRole("heading", { name: "RX 580 no talo" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Abrir AMD Software" }));
+  expect(await screen.findByText(/Não achei o AMD Software/)).toBeVisible();
+  unmount();
+  answers.view = () => viewWith();
+  render(App);
+  await screen.findByText("De olho");
+  expect(screen.queryByText(/no talo/)).toBeNull();
+});
+
+test("mostra um jogo da Unreal achado sozinho", async () => {
+  const view = viewWith();
+  answers.view = () => ({ ...view, games: [...view.games, { ...base, id: "unreal:Pal", name: "Palworld" }] });
+  answers.install = () => viewWith();
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: /^Palworld/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Instalar modo leve" }));
+  expect(calls("install")).toEqual([["install", { game: "unreal:Pal", level: "lighter" }]]);
 });
 
 test("mostra o PC e o que esperar do jogo", async () => {
@@ -188,7 +282,7 @@ test("ampliador para os outros jogos", async () => {
   await openFiveM();
   await userEvent.click(await screen.findByRole("button", { name: /Outros jogos/ }));
   await userEvent.click(screen.getByRole("button", { name: "Abrir ampliador" }));
-  listeners.get("download")!({ payload: { done: 5, total: 10 } });
+  listeners.get("download")!.forEach((then) => then({ payload: { done: 5, total: 10 } }));
   expect(await screen.findByRole("progressbar")).toHaveAttribute("value", "5");
   finish();
   await vi.waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
@@ -244,9 +338,9 @@ test("liga só o que está marcado, no Windows e nos jogos encontrados", async (
   expect(await screen.findByRole("checkbox", { name: /Energia no máximo/ })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: /Prioridade para o jogo/ })).toBeDisabled();
   expect(screen.getByRole("checkbox", { name: /Mouse/ })).not.toBeChecked();
-  expect(screen.queryByRole("checkbox", { name: /GTA V/ })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /^Modo leve no GTA V/ })).toBeNull();
   await userEvent.click(screen.getByRole("checkbox", { name: /Discord/ }));
-  await userEvent.click(screen.getByRole("checkbox", { name: /Hogwarts Legacy/ }));
+  await userEvent.click(screen.getByRole("checkbox", { name: /^Modo leve no Hogwarts Legacy/ }));
   await userEvent.click(screen.getByRole("button", { name: "Ligar Modo Monstro" }));
   expect(calls("turn_on")).toEqual([["turn_on", { tunings: ["energia"], games: ["fivem"] }]]);
   expect(await screen.findByRole("button", { name: "Voltar tudo ao que era" })).toBeVisible();

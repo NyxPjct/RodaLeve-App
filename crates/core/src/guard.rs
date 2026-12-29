@@ -96,6 +96,9 @@ const NEEDED: &[&str] = &[
     "autohotkey*.exe",
     "powertoys*.exe",
     "sharex.exe",
+    // O ArcaneMP: o jogo conversa com o servidor por aqui.
+    "hogwartsmp*.exe",
+    "cef_subprocess.exe",
 ];
 /// Nunca são tocados nem aparecem na lista: o próprio RodaLeve, placa de vídeo, antitrapaça e antivírus.
 const UNTOUCHABLE: &[&str] = &[
@@ -246,6 +249,8 @@ struct Session {
     /// Memória devolvida por cada programa parado.
     freed: HashMap<(u32, u64), u64>,
     held: BTreeSet<String>,
+    /// Programas que não deixam mexer neles, como um jogo com antitrapaça. Não insiste.
+    refused: HashSet<(u32, u64)>,
 }
 
 #[derive(Default)]
@@ -253,6 +258,8 @@ struct State {
     config: Config,
     session: Option<Session>,
     held: Vec<Held>,
+    /// A janela da frente que já se sabe não ser um jogo, e quando isso foi visto.
+    settled: Option<(Front, u64)>,
     /// Programa em tela cheia e há quantos segundos.
     candidate: Option<(u32, u32)>,
     /// Processador gasto por programa na última olhada.
@@ -520,12 +527,17 @@ impl Guard {
             }
         };
         let is = |held: &Held, p: &Program| held.id == p.id && held.started == p.started;
+        let mut unread = Vec::new();
         let new: Vec<(Held, &Program)> = programs
             .iter()
             .filter(|program| !held.iter().any(|held| is(held, program)))
-            .filter_map(|program| {
-                let how = how(program)?;
-                let before = self.desk.read(program.id, program.started).ok()?;
+            .filter(|program| !session.refused.contains(&(program.id, program.started)))
+            .filter_map(|program| Some((program, how(program)?)))
+            .filter_map(|(program, how)| {
+                let Ok(before) = self.desk.read(program.id, program.started) else {
+                    unread.push((program.id, program.started));
+                    return None;
+                };
                 let held = Held {
                     id: program.id,
                     started: program.started,
@@ -536,6 +548,7 @@ impl Guard {
                 Some((held, program))
             })
             .collect();
+        session.refused.extend(unread);
         if new.is_empty() {
             return;
         }
@@ -565,6 +578,9 @@ impl Guard {
             }
         }
         if !refused.is_empty() {
+            session
+                .refused
+                .extend(refused.iter().map(|held| (held.id, held.started)));
             held.retain(|held| !refused.contains(held));
             if let Err(error) = self.save_held(held) {
                 tracing::warn!("{error}");
@@ -627,6 +643,18 @@ impl Guard {
         {
             return tick;
         }
+        let waiting = state
+            .held
+            .iter()
+            .any(|held| state.session.is_none() || held.how != How::Boost);
+        if let (Some((seen, at)), Some(front)) = (state.settled, front)
+            && seen == front
+            && !waiting
+            && now < at + LOOK_AGAIN * 1000
+        {
+            return tick;
+        }
+        state.settled = None;
         let Ok(programs) = self
             .desk
             .programs()
@@ -674,6 +702,7 @@ impl Guard {
                     hungry: HashSet::new(),
                     freed: HashMap::new(),
                     held: BTreeSet::new(),
+                    refused: HashSet::new(),
                 });
             }
             if let Some(session) = &mut state.session {
@@ -688,6 +717,9 @@ impl Guard {
             if let Some(session) = &mut state.session {
                 tick.changed |= !session.away;
                 session.away = true;
+            }
+            if state.candidate.is_none() {
+                state.settled = Some((front, now));
             }
             let playing = state.session.is_some();
             self.free(state, |held| !playing || held.how != How::Boost);
@@ -802,6 +834,7 @@ impl Guard {
     fn change(&self, change: impl FnOnce(&mut Config)) -> Result<()> {
         let mut state = self.lock();
         change(&mut state.config);
+        state.settled = None;
         state.config.save(&self.data)?;
         self.free(&mut state, |_| true);
         if let Some(session) = &mut state.session {
@@ -855,6 +888,11 @@ impl Guard {
 
     pub fn is_on(&self) -> bool {
         self.lock().config.on
+    }
+
+    pub fn is_auto_light(&self) -> bool {
+        let state = self.lock();
+        state.config.on && state.config.auto_light
     }
 
     /// O modo leve deve entrar sozinho neste jogo?

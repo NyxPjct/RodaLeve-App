@@ -18,7 +18,7 @@
     unlikely: "Dificilmente vai rodar, e talvez nem abra",
     unknown: "Não dá para estimar. Meça para descobrir",
   };
-  const servers = {
+  const servers: Record<string, string> = {
     fivem:
       "Fica no seu PC, então deve valer em todos os servidores. Servidor muito pesado continua pesado.",
     "gta-v": "Vale para o GTA V normal. O FiveM tem configurações próprias: instale nele também.",
@@ -117,7 +117,7 @@
       {/if}
     </div>
     <p class="weak">
-      {servers[game.id]}
+      {servers[game.id] ?? "Muda só o que o menu do próprio jogo muda, então vale também nos servidores dele."}
       {#if game.level}Antes de desinstalar o RodaLeve, desfaça.{/if}
     </p>
   </section>
