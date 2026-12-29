@@ -131,7 +131,10 @@ test("a pessoa escolhe o que fazer com um programa", async () => {
 
 test("desligar o vigia atualiza o Modo Monstro", async () => {
   answers.monster = () => monsterWith({ on: true });
-  answers.set_guard = () => guardWith({ on: false });
+  answers.set_guard = () => {
+    answers.guard = () => guardWith({ on: false });
+    return guardWith({ on: false });
+  };
   render(App);
   const before = await screen.findByRole("button", { name: "Desligar vigia" });
   const loads = calls("monster").length;
@@ -375,4 +378,17 @@ test("medição aponta quem segura o FPS", async () => {
   answers.view = () => viewWith({ measures: { without: fps, with: null, level: null } });
   await openFiveM();
   expect(await screen.findByText(/O processador está no limite/)).toBeVisible();
+});
+
+test("quem já tinha o Modo Monstro liga o que falta e vê o vigia ligado", async () => {
+  answers.monster = () => monsterWith({ on: true });
+  answers.guard = () => guardWith({ on: false, auto_light: false });
+  answers.turn_on = () => {
+    answers.guard = () => guardWith();
+    return { view: viewWith(), monster: monsterWith({ on: true }), problems: [] };
+  };
+  render(App);
+  expect(await screen.findByText("Desligado")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Ligar o que falta" }));
+  expect(await screen.findByText("De olho")).toBeVisible();
 });

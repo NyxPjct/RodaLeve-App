@@ -163,7 +163,7 @@
   </div>
 {/if}
 
-<GuardPanel stamp={monster?.on} onchange={reload} />
+<GuardPanel stamp={monster} onchange={reload} />
 
 {#if exam}
   <section aria-labelledby="parts">

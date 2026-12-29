@@ -26,7 +26,17 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 5. Clique em **Voltar tudo ao que era** e confira o plano de energia e a aba Inicializar do Gerenciador
    de Tarefas.
 
+## Testar o vigia
+
+1. Com o Modo Monstro ligado, feche a janela do RodaLeve. O ícone continua perto do relógio.
+2. Deixe o navegador aberto com algumas abas e abra o jogo.
+3. Jogue uns minutos, volte ao Windows com Alt+Tab e confira se o navegador funciona.
+4. Feche o jogo e abra o RodaLeve pelo ícone. A **Última partida** diz o que foi segurado.
+5. Se algum programa fez falta, abra **Escolher o que fazer com cada programa** e marque **Deixar em paz**.
+
 ## O que anotar
+
+- Se o vigia reconheceu o jogo e o que ele segurou.
 
 - O que o exame errou sobre as peças.
 - Placa de vídeo, processador e memória.

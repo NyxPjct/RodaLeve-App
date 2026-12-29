@@ -4,7 +4,9 @@ Programa gratuito e de código aberto que tira de um PC fraco tudo o que ele tem
 
 - **Modo Monstro**: examina o PC peça por peça, diz o que arrumar primeiro e prepara o Windows e os jogos
   com um clique.
-- **Modo leve**: deixa um jogo mais leve que o mínimo do menu dele.
+- **Vigia dos jogos**: percebe que um jogo abriu, qualquer um, passa a força do PC para ele e segura o que gasta
+  por trás. Quando você sai do jogo, tudo volta ao normal.
+- **Modo leve automático**: deixa o jogo mais leve antes de ele abrir e coloca de volta se o jogo trocar.
 - **Medir agora**: mostra o FPS antes e depois, e se quem segura é a placa de vídeo, o processador ou um
   limite de FPS.
 
@@ -15,7 +17,8 @@ Outro clique desfaz tudo.
 | FiveM | Muda as configurações do FiveM | Deve valer em todos, ainda não testado |
 | GTA V (Legacy) | Muda as configurações do GTA V | GTA V normal |
 | Hogwarts Legacy | Muda as configurações do jogo | Deve valer no ArcaneMP, ainda não testado |
-| Outros jogos | Amplia uma janela pequena, com o [Magpie](https://github.com/Blinue/Magpie) | |
+| Jogos feitos na Unreal | Muda as mesmas opções do menu do jogo, depois que ele abriu uma vez | Deve valer em todos, ainda não testado |
+| Qualquer jogo | O vigia dá a força do PC a ele. O [Magpie](https://github.com/Blinue/Magpie) amplia uma janela pequena | Vale em todos |
 
 O GTA V Enhanced ainda não é compatível.
 
@@ -34,8 +37,14 @@ O GTA V Enhanced ainda não é compatível.
 enquanto roda.
 
 **No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: plano de energia,
-gravação de jogos da Xbox, Modo de Jogo, transparência e programas que abrem sozinhos. Ele não troca
-driver, não faz overclock e não desliga antivírus nem serviços.
+gravação de jogos da Xbox, Modo de Jogo, jogos em janela, transparência, programas que abrem sozinhos e o próprio
+RodaLeve abrindo com o Windows, para o vigia funcionar. Ele não troca driver, não faz overclock e não desliga
+antivírus nem serviços.
+
+**Nos programas abertos**, só enquanto o jogo está na frente: o jogo ganha prioridade, as partes escondidas do
+navegador param e os programas que gastam muito esperam a vez. Nada é fechado. Ele nunca mexe no Windows, no
+antivírus, no antitrapaça nem no programa da placa de vídeo. Se o jogo recusar a prioridade, ele não insiste. Você
+escolhe o que fazer com cada programa.
 
 Antes de desinstalar o RodaLeve, clique em **Voltar tudo ao que era**, no Modo Monstro.
 
