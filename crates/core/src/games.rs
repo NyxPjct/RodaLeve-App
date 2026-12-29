@@ -2,15 +2,109 @@
 
 use crate::edit::{self, Format};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub enum GameId {
     GtaV,
-    #[serde(rename = "fivem")]
     FiveM,
     Hogwarts,
+    /// Outro jogo feito na Unreal, pelo nome da pasta dele em `AppData\Local`.
+    Unreal(String),
+}
+
+const UNREAL: &str = "unreal:";
+
+impl From<GameId> for String {
+    fn from(game: GameId) -> Self {
+        match game {
+            GameId::GtaV => "gta-v".into(),
+            GameId::FiveM => "fivem".into(),
+            GameId::Hogwarts => "hogwarts".into(),
+            GameId::Unreal(folder) => format!("{UNREAL}{folder}"),
+        }
+    }
+}
+
+impl TryFrom<String> for GameId {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        match text.as_str() {
+            "gta-v" => return Ok(Self::GtaV),
+            "fivem" => return Ok(Self::FiveM),
+            "hogwarts" => return Ok(Self::Hogwarts),
+            _ => {}
+        }
+        match text.strip_prefix(UNREAL) {
+            // Vira caminho de pasta, então só vale um nome simples.
+            Some(name)
+                if !name.trim_matches('.').is_empty() && !name.contains(['/', '\\', ':']) =>
+            {
+                Ok(Self::Unreal(name.to_owned()))
+            }
+            _ => Err("jogo desconhecido"),
+        }
+    }
+}
+
+/// Pastas em que a Unreal guarda os ajustes, conforme a versão e a loja.
+const UNREAL_CONFIGS: [&str; 4] = ["Windows", "WindowsNoEditor", "WindowsClient", "WinGDK"];
+/// Feitos na Unreal, mas não são jogos, ou já têm página própria.
+const NOT_UNREAL_GAMES: [&str; 5] = [
+    "Hogwarts Legacy",
+    "EpicGamesLauncher",
+    "UnrealEngine",
+    "UnrealEngineLauncher",
+    "CrashReportClient",
+];
+/// Pastas que não têm o nome do jogo.
+const UNREAL_NAMES: [(&str, &str); 6] = [
+    ("DeadByDaylight", "Dead by Daylight"),
+    ("FortniteGame", "Fortnite"),
+    ("Pal", "Palworld"),
+    ("ReadyOrNot", "Ready or Not"),
+    ("SCUM", "SCUM"),
+    ("TslGame", "PUBG"),
+];
+
+/// Arquivo de ajustes de um jogo da Unreal: o mais novo, porque uma atualização muda de pasta.
+fn unreal_settings(folders: &Folders, name: &str) -> PathBuf {
+    let config = folders.local.join(name).join("Saved/Config");
+    UNREAL_CONFIGS
+        .map(|folder| config.join(folder).join("GameUserSettings.ini"))
+        .into_iter()
+        .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .max()
+        .map_or_else(
+            || config.join("Windows/GameUserSettings.ini"),
+            |(_, path)| path,
+        )
+}
+
+/// Jogos da Unreal já abertos neste PC, em ordem de nome.
+pub fn discover(folders: &Folders) -> Vec<GameId> {
+    let Ok(entries) = fs::read_dir(&folders.local) else {
+        return Vec::new();
+    };
+    let mut games: Vec<GameId> = entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| {
+            !NOT_UNREAL_GAMES
+                .iter()
+                .any(|other| other.eq_ignore_ascii_case(name))
+        })
+        .filter(|name| {
+            fs::read(unreal_settings(folders, name)).is_ok_and(|bytes| {
+                let text = edit::Text::from_bytes(&bytes).text;
+                text.contains("[ScalabilityGroups]") && text.contains("sg.")
+            })
+        })
+        .map(GameId::Unreal)
+        .collect();
+    games.sort_by_key(|game| game.name().to_lowercase());
+    games
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -56,7 +150,7 @@ pub(crate) enum Rule {
 pub(crate) struct Tweak {
     /// Posição do arquivo em [`GameId::files`].
     pub file: usize,
-    pub section: &'static str,
+    pub section: String,
     pub key: &'static str,
     pub value: String,
     pub rule: Rule,
@@ -115,28 +209,30 @@ impl Tweak {
 }
 
 impl GameId {
-    pub const ALL: [Self; 3] = [Self::FiveM, Self::GtaV, Self::Hogwarts];
+    /// Os que têm ajustes feitos sob medida.
+    pub const KNOWN: [Self; 3] = [Self::FiveM, Self::GtaV, Self::Hogwarts];
 
     /// Nome usado nos arquivos do RodaLeve.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::GtaV => "gta-v",
-            Self::FiveM => "fivem",
-            Self::Hogwarts => "hogwarts",
-        }
+    pub fn key(&self) -> String {
+        String::from(self.clone()).replace(':', "-")
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> String {
         match self {
             Self::GtaV => "GTA V",
             Self::FiveM => "FiveM",
             Self::Hogwarts => "Hogwarts Legacy",
+            Self::Unreal(folder) => UNREAL_NAMES
+                .iter()
+                .find(|(known, _)| known == folder)
+                .map_or(folder.as_str(), |(_, name)| *name),
         }
+        .to_owned()
     }
 
     /// Programas do jogo. Enquanto um deles está aberto, nada é alterado.
-    pub fn processes(self) -> &'static [&'static str] {
-        match self {
+    pub fn processes(&self) -> Vec<String> {
+        let names: &[&str] = match self {
             Self::GtaV => &["GTA5.exe"],
             // O FiveM abre o jogo como FiveM_b<versão>_GTAProcess.exe.
             Self::FiveM => &[
@@ -145,18 +241,24 @@ impl GameId {
                 "FiveM_GTAProcess.exe",
             ],
             Self::Hogwarts => &["HogwartsLegacy.exe"],
-        }
+            // O nome que a Unreal dá ao programa final.
+            Self::Unreal(folder) => {
+                return vec![format!("{folder}.exe"), format!("{folder}*Shipping.exe")];
+            }
+        };
+        names.iter().map(ToString::to_string).collect()
     }
 
     /// O programa que desenha o jogo, para medir os quadros.
-    pub fn measured(self) -> &'static [&'static str] {
-        match self {
-            Self::FiveM => &["FiveM_*_GTAProcess.exe", "FiveM_GTAProcess.exe"],
-            other => other.processes(),
+    pub fn measured(&self) -> Vec<String> {
+        let mut names = self.processes();
+        if *self == Self::FiveM {
+            names.retain(|name| name != "FiveM.exe");
         }
+        names
     }
 
-    pub fn files(self, folders: &Folders) -> Vec<SettingsFile> {
+    pub fn files(&self, folders: &Folders) -> Vec<SettingsFile> {
         let gta = |path| {
             vec![SettingsFile {
                 path,
@@ -179,14 +281,20 @@ impl GameId {
                     })
                     .into()
             }
+            Self::Unreal(name) => vec![SettingsFile {
+                path: unreal_settings(folders, name),
+                format: Format::Ini,
+                required: true,
+            }],
         }
     }
 
     /// O que muda neste nível. `texts` são os textos atuais, na ordem de [`Self::files`].
-    pub(crate) fn tweaks(self, level: Level, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
+    pub(crate) fn tweaks(&self, level: Level, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
         match self {
             Self::GtaV | Self::FiveM => gta_tweaks(level, texts[0]),
             Self::Hogwarts => hogwarts_tweaks(level, vram_gb, texts[0]),
+            Self::Unreal(_) => unreal_tweaks(level, vram_gb, texts[0]),
         }
     }
 }
@@ -196,9 +304,9 @@ fn pick(level: Level, values: [&str; 3]) -> String {
 }
 
 fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
-    let tweak = |section, key, values, rule| Tweak {
+    let tweak = |section: &str, key, values, rule| Tweak {
         file: 0,
-        section,
+        section: section.to_owned(),
         key,
         value: pick(level, values),
         rule,
@@ -279,9 +387,9 @@ const PHOENIX: &str = "/Script/Phoenix.PhoenixGameSettings";
 fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
     const USER: usize = 0;
     const ENGINE: usize = 1;
-    let tweak = |file, section, key, value: String, rule| Tweak {
+    let tweak = |file, section: &str, key, value: String, rule| Tweak {
         file,
-        section,
+        section: section.to_owned(),
         key,
         value,
         rule,
@@ -391,6 +499,61 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak>
             pool,
             Rule::AtMost,
         ));
+    }
+    tweaks
+}
+
+/// Só mexe no que o menu do próprio jogo mexe, porque muitos destes jogos são de disputa on-line.
+fn unreal_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
+    // Com memória de sobra na placa, a textura não custa quadros.
+    let textures = if vram_gb.is_some_and(|gb| gb >= 6) {
+        ["2", "2", "1"]
+    } else {
+        ["1", "0", "0"]
+    };
+    let mut tweaks: Vec<Tweak> = [
+        ("sg.TextureQuality", textures),
+        // Porcentagem da imagem desenhada antes de esticar para a tela.
+        ("sg.ResolutionQuality", ["100", "85", "67"]),
+    ]
+    .into_iter()
+    .chain(
+        [
+            "sg.ViewDistanceQuality",
+            "sg.AntiAliasingQuality",
+            "sg.ShadowQuality",
+            "sg.GlobalIlluminationQuality",
+            "sg.ReflectionQuality",
+            "sg.PostProcessQuality",
+            "sg.EffectsQuality",
+            "sg.FoliageQuality",
+            "sg.ShadingQuality",
+            "sg.LandscapeQuality",
+        ]
+        .map(|key| (key, ["1", "0", "0"])),
+    )
+    .map(|(key, values)| Tweak {
+        file: 0,
+        section: "ScalabilityGroups".to_owned(),
+        key,
+        value: pick(level, values),
+        rule: Rule::AtMost,
+    })
+    .collect();
+    // Cada jogo guarda a sincronização com a tela em uma seção com o nome dele.
+    let mut section = "";
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        } else if line.starts_with("bUseVSync=") {
+            tweaks.push(Tweak {
+                file: 0,
+                section: section.to_owned(),
+                key: "bUseVSync",
+                value: "False".to_owned(),
+                rule: Rule::Set,
+            });
+        }
     }
     tweaks
 }

@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 rodaleve-core = { path = "../../crates/core" }
 serde = { version = "1", features = ["derive"] }
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"

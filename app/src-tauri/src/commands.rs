@@ -6,6 +6,8 @@ use rodaleve_core::{
     exam::Link,
     fps,
     games::{GameId, Level},
+    guard::{Care, Guard, GuardView},
+    light::LightError,
     monster::MonsterView,
     upscale,
 };
@@ -26,13 +28,34 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(engine: Engine, data: PathBuf) -> Self {
+    pub fn new(engine: Arc<Engine>, data: PathBuf) -> Self {
         Self {
-            engine: Arc::new(engine),
+            engine,
             data,
             changing: Mutex::new(()),
             tools: Mutex::new(()),
         }
+    }
+
+    pub fn is_guarding(&self) -> bool {
+        self.engine.guard().is_on()
+    }
+
+    /// Solta tudo o que o vigia segura.
+    pub fn release(&self) {
+        self.engine.guard().release();
+    }
+
+    /// Muda o vigia e devolve como ele ficou.
+    async fn guard(
+        &self,
+        change: impl FnOnce(&Guard) -> Result<(), LightError> + Send + 'static,
+    ) -> Reply<GuardView> {
+        self.run(move |engine| {
+            change(engine.guard()).map_err(message)?;
+            Ok(engine.guard().view())
+        })
+        .await
     }
 
     /// Faz fora da linha da tela, para a janela não congelar.
@@ -77,7 +100,7 @@ pub async fn install(state: State<'_, App>, game: GameId, level: Level) -> Reply
     state
         .run(move |engine| {
             engine
-                .install(game, level)
+                .install(&game, level)
                 .and_then(|()| engine.view())
                 .map_err(message)
         })
@@ -90,7 +113,7 @@ pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
     state
         .run(move |engine| {
             engine
-                .undo(game)
+                .undo(&game)
                 .and_then(|()| engine.view())
                 .map_err(message)
         })
@@ -149,6 +172,54 @@ pub async fn turn_off(state: State<'_, App>) -> Reply<Changed> {
         .await
 }
 
+#[tauri::command]
+pub async fn guard(state: State<'_, App>) -> Reply<GuardView> {
+    state.guard(|_| Ok(())).await
+}
+
+#[tauri::command]
+pub async fn set_guard(state: State<'_, App>, on: bool) -> Reply<GuardView> {
+    state.guard(move |guard| guard.set_on(on)).await
+}
+
+#[tauri::command]
+pub async fn set_auto_light(state: State<'_, App>, on: bool) -> Reply<GuardView> {
+    state.guard(move |guard| guard.set_auto_light(on)).await
+}
+
+#[tauri::command]
+pub async fn choose_care(
+    state: State<'_, App>,
+    exe: String,
+    care: Option<Care>,
+) -> Reply<GuardView> {
+    state.guard(move |guard| guard.choose(&exe, care)).await
+}
+
+#[tauri::command]
+pub async fn mark_game(
+    state: State<'_, App>,
+    exe: String,
+    is_game: Option<bool>,
+) -> Reply<GuardView> {
+    state
+        .guard(move |guard| guard.mark_game(&exe, is_game))
+        .await
+}
+
+/// O programa da AMD, que vem com o driver.
+#[tauri::command]
+pub fn open_amd() -> Reply<()> {
+    let program = std::path::Path::new(r"C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe");
+    if !program.is_file() {
+        return Err(
+            "Não achei o AMD Software neste PC. Ele vem junto com o driver, na página da AMD."
+                .to_owned(),
+        );
+    }
+    Command::new(program).spawn().map(drop).map_err(message)
+}
+
 /// Abre uma das páginas conhecidas; a tela não escolhe o endereço.
 #[tauri::command]
 pub fn open_link(link: Link) -> Reply<()> {
@@ -163,7 +234,7 @@ pub fn open_link(link: Link) -> Reply<()> {
 pub async fn measure(app: AppHandle, state: State<'_, App>, game: GameId) -> Reply<View> {
     let _busy = state.tools.lock().await;
     let target = state
-        .run(move |engine| engine.to_measure(game).map_err(message))
+        .run(move |engine| engine.to_measure(&game).map_err(message))
         .await?;
     let presentmon = state.tool(&app, Package::presentmon(), "medidor").await?;
     let csv = state.data.join("medicao.csv");

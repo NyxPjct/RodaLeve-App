@@ -5,6 +5,8 @@ use std::io;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Process {
     pub id: u32,
+    /// Quem abriu este programa.
+    pub parent: u32,
     pub name: String,
 }
 
@@ -20,7 +22,7 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Programas abertos que combinam com um dos nomes.
-pub fn find(patterns: &[&str]) -> io::Result<Vec<Process>> {
+pub fn find(patterns: &[String]) -> io::Result<Vec<Process>> {
     let mut all = running()?;
     all.retain(|process| {
         patterns
@@ -31,7 +33,7 @@ pub fn find(patterns: &[&str]) -> io::Result<Vec<Process>> {
 }
 
 #[cfg(windows)]
-fn running() -> io::Result<Vec<Process>> {
+pub(crate) fn running() -> io::Result<Vec<Process>> {
     use windows::Win32::{
         Foundation::CloseHandle,
         System::Diagnostics::ToolHelp::{
@@ -53,6 +55,7 @@ fn running() -> io::Result<Vec<Process>> {
             let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
             found.push(Process {
                 id: entry.th32ProcessID,
+                parent: entry.th32ParentProcessID,
                 name: String::from_utf16_lossy(&entry.szExeFile[..end]),
             });
             next = Process32NextW(snapshot, &mut entry);
@@ -63,7 +66,7 @@ fn running() -> io::Result<Vec<Process>> {
 }
 
 #[cfg(not(windows))]
-fn running() -> io::Result<Vec<Process>> {
+pub(crate) fn running() -> io::Result<Vec<Process>> {
     Ok(std::fs::read_dir("/proc")?
         .filter_map(|entry| {
             let entry = entry.ok()?;
@@ -71,6 +74,7 @@ fn running() -> io::Result<Vec<Process>> {
             let name = std::fs::read_to_string(entry.path().join("comm")).ok()?;
             Some(Process {
                 id,
+                parent: 0,
                 name: name.trim_end().to_owned(),
             })
         })

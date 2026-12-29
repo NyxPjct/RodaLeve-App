@@ -238,7 +238,7 @@ mod windows_only {
     /// Os três que mais ocupam memória, somando os processos de mesmo nome.
     pub fn heavy_programs() -> Vec<(String, u64)> {
         let mut programs: HashMap<String, u64> = HashMap::new();
-        for process in process::find(&["*"]).unwrap_or_default() {
+        for process in process::running().unwrap_or_default() {
             let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
             let size = size_of_val(&memory) as u32;
             // SAFETY: a estrutura estendida começa igual à simples, e o tamanho diz qual é.

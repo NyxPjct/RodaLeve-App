@@ -72,6 +72,7 @@ impl System for Fake {
             "Teclado Gamer".into(),
             "Navegador_5EFC0ECB77A7585FE9DC".into(),
             "Cooperativa Opera".into(),
+            "RodaLeve".into(),
         ])
     }
     fn is_laptop(&self) -> bool {
@@ -88,7 +89,8 @@ struct Pc {
 fn pc() -> Pc {
     let dir = tempfile::tempdir().unwrap();
     let windows = Fake::pc();
-    let monster = Monster::new(Box::new(windows.clone()), dir.path().to_owned());
+    let monster = Monster::new(Box::new(windows.clone()), dir.path().to_owned())
+        .with_program(r"C:\Programas\RodaLeve.exe".into());
     Pc {
         windows,
         monster,
@@ -299,4 +301,51 @@ fn startup_names_are_shown_without_codes() {
     };
     assert_eq!(shown("inicio:Navegador_5EFC0ECB77A7585FE9DC"), "Navegador");
     assert_eq!(shown("inicio:Teclado Gamer"), "Teclado Gamer");
+}
+
+#[test]
+fn opens_with_windows_without_showing_a_window() {
+    let pc = pc();
+    let view = pc.monster.view().unwrap();
+    assert!(
+        view.tunings
+            .iter()
+            .any(|t| t.id == "abrir-sozinho" && t.suggested)
+    );
+    assert!(
+        view.tunings.iter().all(|t| t.id != "inicio:RodaLeve"),
+        "não oferece pausar a si mesmo"
+    );
+    pc.monster.turn_on(&["abrir-sozinho".into()]).unwrap();
+    assert_eq!(
+        pc.windows.get("RodaLeve"),
+        Some(Value::Text(r#""C:\Programas\RodaLeve.exe" --vigia"#.into()))
+    );
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.get("RodaLeve"), None);
+}
+
+/// O Windows guarda vários ajustes em um texto só: os outros ficam como estão.
+#[test]
+fn the_fast_path_for_windowed_games_keeps_its_neighbours() {
+    let pc = pc();
+    let set = "DirectXUserGlobalSettings";
+    let old = Value::Text("VRROptimizeEnable=0;SwapEffectUpgradeEnable=0;".into());
+    pc.windows.set(set, old.clone());
+    pc.monster.turn_on(&["janela".into()]).unwrap();
+    assert_eq!(
+        pc.windows.get(set),
+        Some(Value::Text(
+            "VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;".into()
+        ))
+    );
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.get(set), Some(old));
+
+    let pc = self::pc();
+    pc.monster.turn_on(&["janela".into()]).unwrap();
+    assert_eq!(
+        pc.windows.get(set),
+        Some(Value::Text("SwapEffectUpgradeEnable=1;".into()))
+    );
 }

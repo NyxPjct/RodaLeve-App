@@ -2,7 +2,7 @@
 
 use crate::{
     light::{self, LightError},
-    system::{Slot, System, Value},
+    system::{RUN, Slot, System, Value},
 };
 use serde::{Deserialize, Serialize};
 use std::{io, path::PathBuf};
@@ -13,6 +13,13 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 /// Do mesmo jeito que o Gerenciador de Tarefas marca um programa pausado. Os 8 bytes finais são a
 /// data, que ele só mostra.
 const PAUSED: [u8; 12] = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// O nome do RodaLeve na lista do que abre com o Windows. O desinstalador apaga este mesmo nome.
+const SELF: &str = "RodaLeve";
+/// Abre só o vigia, sem janela.
+pub const HIDDEN: &str = "--vigia";
+const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+const FAST_WINDOW: &str = "SwapEffectUpgradeEnable";
 
 /// Pesam na inicialização e ninguém sente falta: abrem normalmente quando a pessoa quiser.
 const HEAVY_STARTUP: [&str; 16] = [
@@ -86,6 +93,8 @@ struct Plan {
 pub struct Monster {
     system: Box<dyn System>,
     data: PathBuf,
+    /// Onde o RodaLeve está instalado.
+    program: Option<PathBuf>,
 }
 
 fn user(key: &str, name: &str, value: u32) -> (Slot, Value) {
@@ -107,6 +116,16 @@ fn readable(name: &str) -> &str {
     }
 }
 
+/// Troca um dos ajustes de um texto como `A=1;B=0;` e mantém os outros.
+fn with_setting(text: &str, name: &str, value: &str) -> String {
+    text.split(';')
+        .filter(|item| !item.trim().is_empty())
+        .filter(|item| item.split('=').next().map(str::trim) != Some(name))
+        .chain([format!("{name}={value}").as_str()])
+        .map(|item| format!("{item};"))
+        .collect()
+}
+
 /// O ajuste já vale o que se quer?
 fn already(slot: &Slot, now: Option<&Value>, wanted: &Value) -> bool {
     match (slot, now) {
@@ -123,7 +142,17 @@ fn already(slot: &Slot, now: Option<&Value>, wanted: &Value) -> bool {
 
 impl Monster {
     pub fn new(system: Box<dyn System>, data: PathBuf) -> Self {
-        Self { system, data }
+        let program = std::env::current_exe().ok();
+        Self {
+            system,
+            data,
+            program,
+        }
+    }
+
+    pub fn with_program(mut self, program: PathBuf) -> Self {
+        self.program = Some(program);
+        self
     }
 
     fn path(&self) -> PathBuf {
@@ -200,10 +229,44 @@ impl Monster {
                 )],
             ),
         ];
-        let startup = self.system.startup().unwrap_or_else(|error| {
+        let slot = Slot::User {
+            key: DIRECTX.to_owned(),
+            name: "DirectXUserGlobalSettings".to_owned(),
+        };
+        let now = match self.system.read(&slot) {
+            Ok(Some(Value::Text(text))) => text,
+            _ => String::new(),
+        };
+        let wanted = if now.contains(&format!("{FAST_WINDOW}=1")) {
+            now
+        } else {
+            with_setting(&now, FAST_WINDOW, "1")
+        };
+        plans.push(plan(
+            "janela",
+            "Jogo em janela pelo caminho rápido",
+            "No Windows 11, jogos em janela sem borda respondem mais rápido. No Windows 10 não muda nada.",
+            vec![(slot, Value::Text(wanted))],
+        ));
+        if let Some(program) = &self.program {
+            plans.push(plan(
+                "abrir-sozinho",
+                "Vigia abre com o Windows",
+                "Fica só perto do relógio, sem abrir janela.",
+                vec![(
+                    Slot::User {
+                        key: RUN.to_owned(),
+                        name: SELF.to_owned(),
+                    },
+                    Value::Text(format!("\"{}\" {HIDDEN}", program.display())),
+                )],
+            ));
+        }
+        let mut startup = self.system.startup().unwrap_or_else(|error| {
             tracing::warn!("inicialização não lida: {error}");
             Vec::new()
         });
+        startup.retain(|name| name != SELF);
         plans.extend(startup.into_iter().map(|name| {
             let plain = name.to_lowercase().replace(' ', "");
             Plan {

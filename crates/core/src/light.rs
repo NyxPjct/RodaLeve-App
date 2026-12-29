@@ -173,7 +173,7 @@ impl Light {
         Self { folders, data }
     }
 
-    fn record_path(&self, game: GameId) -> PathBuf {
+    fn record_path(&self, game: &GameId) -> PathBuf {
         self.data.join(format!("modo-leve-{}.json", game.key()))
     }
 
@@ -182,7 +182,7 @@ impl Light {
         self.data.join("originais")
     }
 
-    fn record(&self, game: GameId) -> Result<Option<Record>> {
+    fn record(&self, game: &GameId) -> Result<Option<Record>> {
         let Some(bytes) = read(&self.record_path(game))? else {
             return Ok(None);
         };
@@ -197,7 +197,7 @@ impl Light {
         }
     }
 
-    fn save_record(&self, game: GameId, record: &Record) -> Result<()> {
+    fn save_record(&self, game: &GameId, record: &Record) -> Result<()> {
         let path = self.record_path(game);
         write(
             &path,
@@ -206,18 +206,18 @@ impl Light {
     }
 
     /// O jogo já foi aberto neste PC?
-    pub fn is_found(&self, game: GameId) -> bool {
+    pub fn is_found(&self, game: &GameId) -> bool {
         game.files(&self.folders)
             .iter()
             .all(|file| !file.required || file.path.is_file())
     }
 
-    pub fn level(&self, game: GameId) -> Result<Option<Level>> {
+    pub fn level(&self, game: &GameId) -> Result<Option<Level>> {
         Ok(self.record(game)?.map(|record| record.level))
     }
 
     /// O modo leve continua valendo, ou o jogo trocou as configurações?
-    pub fn holds(&self, game: GameId) -> Result<bool> {
+    pub fn holds(&self, game: &GameId) -> Result<bool> {
         let Some(record) = self.record(game)? else {
             return Ok(false);
         };
@@ -242,7 +242,7 @@ impl Light {
     }
 
     /// Calcula a troca e guarda tudo o que é preciso para desfazer, sem tocar no jogo.
-    fn prepare(&self, game: GameId, level: Level, vram_gb: Option<u32>) -> Result<Prepared> {
+    fn prepare(&self, game: &GameId, level: Level, vram_gb: Option<u32>) -> Result<Prepared> {
         let files = game.files(&self.folders);
         if !self.is_found(game) {
             return Err(LightError::NeverOpened);
@@ -277,7 +277,7 @@ impl Light {
         for tweak in tweaks {
             let file = &files[tweak.file];
             let text = &mut texts[tweak.file].text;
-            let old = edit::get(text, file.format, tweak.section, tweak.key);
+            let old = edit::get(text, file.format, &tweak.section, tweak.key);
             // Nos arquivos que o jogo cria, item desconhecido não é inventado.
             if old.is_none() && file.required {
                 continue;
@@ -286,12 +286,12 @@ impl Light {
                 continue;
             };
             if file.required {
-                edit::set(text, file.format, tweak.section, tweak.key, new);
+                edit::set(text, file.format, &tweak.section, tweak.key, new);
             } else {
-                edit::set_or_add(text, tweak.section, tweak.key, new);
+                edit::set_or_add(text, &tweak.section, tweak.key, new);
             }
             items[tweak.file].push(Item {
-                section: tweak.section.to_owned(),
+                section: tweak.section.clone(),
                 key: tweak.key.to_owned(),
                 new: new.to_owned(),
                 old,
@@ -343,7 +343,7 @@ impl Light {
         })
     }
 
-    pub fn apply(&self, game: GameId, level: Level, vram_gb: Option<u32>) -> Result<()> {
+    pub fn apply(&self, game: &GameId, level: Level, vram_gb: Option<u32>) -> Result<()> {
         let mut prepared = self.prepare(game, level, vram_gb)?;
         for (index, (settings, file)) in prepared
             .files
@@ -372,7 +372,7 @@ impl Light {
 
     /// Uma gravação falhou: volta ao que era antes da troca. Se nem isso der, fica o
     /// registro completo, que sabe desfazer os dois níveis.
-    fn roll_back(&self, game: GameId, prepared: &Prepared, written: usize) {
+    fn roll_back(&self, game: &GameId, prepared: &Prepared, written: usize) {
         let restored = prepared
             .files
             .iter()
@@ -388,7 +388,7 @@ impl Light {
         }
     }
 
-    pub fn undo(&self, game: GameId) -> Result<()> {
+    pub fn undo(&self, game: &GameId) -> Result<()> {
         let record = self.record(game)?.ok_or(LightError::NotApplied)?;
         // Jogo desinstalado ou pasta que mudou: não dá para saber, então nada é esquecido.
         if !self.is_found(game) {
@@ -443,8 +443,8 @@ mod tests {
                     roaming,
                 };
                 let light = Light::new(folders, dir.path().join("dados"));
-                light.apply(GameId::FiveM, first, None).unwrap();
-                light.prepare(GameId::FiveM, second, None).unwrap();
+                light.apply(&GameId::FiveM, first, None).unwrap();
+                light.prepare(&GameId::FiveM, second, None).unwrap();
 
                 let mut expected = String::from_utf8(GTA.to_vec()).unwrap();
                 if touched {
@@ -455,7 +455,7 @@ mod tests {
                     fs::write(&file, volume(&now)).unwrap();
                     expected = volume(&expected);
                 }
-                light.undo(GameId::FiveM).unwrap();
+                light.undo(&GameId::FiveM).unwrap();
                 assert_eq!(fs::read_to_string(&file).unwrap(), expected);
             }
         }

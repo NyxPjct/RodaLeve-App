@@ -46,6 +46,7 @@ fn home() -> Home {
             .filter(|name| patterns.iter().any(|pattern| matches(pattern, name)))
             .map(|name| Process {
                 id: 7,
+                parent: 1,
                 name: (*name).into(),
             })
             .collect())
@@ -53,13 +54,13 @@ fn home() -> Home {
     Home { dir, engine, open }
 }
 
-fn game(home: &Home, id: GameId) -> rodaleve_core::engine::GameView {
+fn game(home: &Home, id: &GameId) -> rodaleve_core::engine::GameView {
     home.engine
         .view()
         .unwrap()
         .games
         .into_iter()
-        .find(|game| game.id == id)
+        .find(|game| game.id == *id)
         .unwrap()
 }
 
@@ -71,7 +72,7 @@ fn shows_the_pc_and_every_game() {
     let ids: Vec<_> = view
         .games
         .iter()
-        .map(|game| (game.id, game.found))
+        .map(|game| (game.id.clone(), game.found))
         .collect();
     assert_eq!(
         ids,
@@ -89,11 +90,13 @@ fn shows_the_pc_and_every_game() {
 #[test]
 fn installs_and_undoes() {
     let home = home();
-    home.engine.install(GameId::FiveM, Level::Lightest).unwrap();
-    let fivem = game(&home, GameId::FiveM);
+    home.engine
+        .install(&GameId::FiveM, Level::Lightest)
+        .unwrap();
+    let fivem = game(&home, &GameId::FiveM);
     assert_eq!((fivem.level, fivem.holds), (Some(Level::Lightest), true));
-    home.engine.undo(GameId::FiveM).unwrap();
-    assert_eq!(game(&home, GameId::FiveM).level, None);
+    home.engine.undo(&GameId::FiveM).unwrap();
+    assert_eq!(game(&home, &GameId::FiveM).level, None);
     let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
     assert_eq!(fs::read(file).unwrap(), GTA);
 }
@@ -101,14 +104,14 @@ fn installs_and_undoes() {
 #[test]
 fn an_open_game_is_not_touched() {
     let home = home();
-    home.engine.install(GameId::FiveM, Level::Light).unwrap();
+    home.engine.install(&GameId::FiveM, Level::Light).unwrap();
     let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
     let before = fs::read(&file).unwrap();
     home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
-    assert!(game(&home, GameId::FiveM).open);
+    assert!(game(&home, &GameId::FiveM).open);
     for result in [
-        home.engine.install(GameId::FiveM, Level::Lightest),
-        home.engine.undo(GameId::FiveM),
+        home.engine.install(&GameId::FiveM, Level::Lightest),
+        home.engine.undo(&GameId::FiveM),
     ] {
         let error = result.unwrap_err();
         assert!(matches!(error, EngineError::Open(GameId::FiveM)));
@@ -123,13 +126,13 @@ fn an_open_game_is_not_touched() {
 #[test]
 fn measures_only_the_game_window_and_remembers_the_level() {
     let home = home();
-    let error = home.engine.to_measure(GameId::FiveM).unwrap_err();
+    let error = home.engine.to_measure(&GameId::FiveM).unwrap_err();
     assert!(error.to_string().contains("Abra o FiveM"));
     // Só o iniciador aberto: ainda não há jogo para medir.
     home.open.lock().unwrap().push("FiveM.exe");
-    assert!(home.engine.to_measure(GameId::FiveM).is_err());
+    assert!(home.engine.to_measure(&GameId::FiveM).is_err());
     home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
-    let target = home.engine.to_measure(GameId::FiveM).unwrap();
+    let target = home.engine.to_measure(&GameId::FiveM).unwrap();
     assert_eq!(target.programs, ["FiveM_b3258_GTAProcess.exe"]);
     assert_eq!(target.level, None);
     home.engine
@@ -144,9 +147,9 @@ fn measures_only_the_game_window_and_remembers_the_level() {
         .unwrap();
 
     home.open.lock().unwrap().clear();
-    home.engine.install(GameId::FiveM, Level::Lighter).unwrap();
+    home.engine.install(&GameId::FiveM, Level::Lighter).unwrap();
     home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
-    let target = home.engine.to_measure(GameId::FiveM).unwrap();
+    let target = home.engine.to_measure(&GameId::FiveM).unwrap();
     home.engine
         .record(
             &target,
@@ -157,7 +160,7 @@ fn measures_only_the_game_window_and_remembers_the_level() {
             },
         )
         .unwrap();
-    let fivem = game(&home, GameId::FiveM);
+    let fivem = game(&home, &GameId::FiveM);
     assert_eq!(fivem.gain, Some(90));
     assert_eq!(fivem.measures.level, Some(Level::Lighter));
 }
@@ -167,8 +170,8 @@ fn unreadable_measures_do_not_block_the_rest() {
     let home = home();
     fs::create_dir_all(home.dir.path().join("dados")).unwrap();
     fs::write(home.dir.path().join("dados/medidas.json"), "{").unwrap();
-    assert_eq!(game(&home, GameId::FiveM).gain, None);
-    home.engine.install(GameId::FiveM, Level::Light).unwrap();
+    assert_eq!(game(&home, &GameId::FiveM).gain, None);
+    home.engine.install(&GameId::FiveM, Level::Light).unwrap();
 }
 
 #[test]
@@ -187,7 +190,7 @@ fn unknown_pc_still_installs() {
     );
     let view = engine.view().unwrap();
     assert!(view.pc.is_none() && view.games[0].verdict.is_none());
-    engine.install(GameId::FiveM, Level::Lighter).unwrap();
+    engine.install(&GameId::FiveM, Level::Lighter).unwrap();
 }
 
 #[test]
@@ -261,7 +264,7 @@ fn monster_mode_keeps_the_level_already_chosen() {
         dir: _dir, engine, ..
     } = home();
     let engine = engine.with_system(Box::new(Accepts::default()));
-    engine.install(GameId::FiveM, Level::Lightest).unwrap();
+    engine.install(&GameId::FiveM, Level::Lightest).unwrap();
     engine.turn_on(&[], &[GameId::FiveM]).unwrap();
     assert_eq!(engine.view().unwrap().games[0].level, Some(Level::Lightest));
 }
@@ -277,6 +280,7 @@ fn an_open_game_does_not_stop_the_rest_of_monster_mode() {
         .with_processes(|_| {
             Ok(vec![Process {
                 id: 1,
+                parent: 0,
                 name: "FiveM.exe".into(),
             }])
         });
@@ -286,4 +290,115 @@ fn an_open_game_does_not_stop_the_rest_of_monster_mode() {
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("Feche o FiveM"), "{problems:?}");
     assert_eq!(windows.0.lock().unwrap().len(), 1);
+}
+
+/// O vigia deixa o modo leve pronto antes de o jogo abrir, e coloca de volta quando o jogo troca.
+#[test]
+fn light_mode_gets_in_by_itself() {
+    let home = home();
+    let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
+    let unreal = home.dir.path().join("Local/Pal/Saved/Config/Windows");
+    fs::create_dir_all(&unreal).unwrap();
+    let unreal = unreal.join("GameUserSettings.ini");
+    fs::write(&unreal, "[ScalabilityGroups]\r\nsg.ShadowQuality=3\r\n").unwrap();
+    assert!(!home.engine.keep_light(), "desligado não faz nada");
+
+    let engine = &home.engine;
+    engine
+        .turn_on(
+            &["vigia".into(), "leve-sozinho".into()],
+            &[GameId::FiveM, GameId::Unreal("Pal".into())],
+        )
+        .unwrap();
+    let light = fs::read(&file).unwrap();
+    assert_ne!(light, GTA);
+    assert!(!engine.keep_light(), "já está tudo no lugar");
+
+    // O jogo regravou os ajustes ao fechar. Enquanto está aberto, ninguém mexe.
+    fs::write(&file, GTA).unwrap();
+    home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
+    assert!(!engine.keep_light());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+    home.open.lock().unwrap().clear();
+    assert!(engine.keep_light());
+    assert_eq!(fs::read(&file).unwrap(), light);
+    assert_eq!(engine.guard().view().lightened, ["FiveM"]);
+
+    // Um jogo novo, aberto pela primeira vez depois.
+    let new = home.dir.path().join("Local/Novo/Saved/Config/Windows");
+    fs::create_dir_all(&new).unwrap();
+    fs::write(
+        new.join("GameUserSettings.ini"),
+        "[ScalabilityGroups]\nsg.ShadowQuality=3\n",
+    )
+    .unwrap();
+    assert!(engine.keep_light());
+    assert_eq!(
+        game(&home, &GameId::Unreal("Novo".into())).level,
+        Some(Level::Lightest)
+    );
+
+    assert_eq!(engine.turn_off().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+    assert_eq!(
+        fs::read_to_string(&unreal).unwrap(),
+        "[ScalabilityGroups]\r\nsg.ShadowQuality=3\r\n"
+    );
+    assert!(!engine.keep_light());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+}
+
+/// Quem tirou o modo leve de um jogo não o vê voltar sozinho.
+#[test]
+fn a_game_the_person_undid_stays_undone() {
+    let home = home();
+    let engine = &home.engine;
+    let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
+    let both = ["vigia".into(), "leve-sozinho".into()];
+    engine.turn_on(&both, &[GameId::FiveM]).unwrap();
+    engine.undo(&GameId::FiveM).unwrap();
+    assert!(!engine.keep_light());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+    engine.install(&GameId::FiveM, Level::Light).unwrap();
+    fs::write(&file, GTA).unwrap();
+    assert!(
+        engine.keep_light(),
+        "instalou de novo, então volta a cuidar"
+    );
+    engine.turn_off().unwrap();
+
+    // Desmarcado na tela do Modo Monstro.
+    engine.turn_on(&both, &[]).unwrap();
+    assert!(!engine.keep_light());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+}
+
+#[test]
+fn monster_mode_shows_the_guard_first() {
+    let home = home();
+    let ids = |engine: &Engine| {
+        let view = engine.monster().unwrap();
+        let first = &view.tunings[..2];
+        (
+            view.on,
+            first
+                .iter()
+                .map(|t| (t.id.clone(), t.done))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let state = |done| {
+        [
+            ("vigia".to_owned(), done),
+            ("leve-sozinho".to_owned(), done),
+        ]
+        .to_vec()
+    };
+    assert_eq!(ids(&home.engine), (false, state(false)));
+    home.engine.turn_on(&["leve-sozinho".into()], &[]).unwrap();
+    assert_eq!(
+        ids(&home.engine),
+        (true, state(true)),
+        "o automático precisa do vigia"
+    );
 }

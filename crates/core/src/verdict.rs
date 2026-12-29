@@ -30,8 +30,8 @@ struct Needs {
     vram: (u32, u32),
 }
 
-fn needs(game: GameId) -> Needs {
-    match game {
+fn needs(game: &GameId) -> Option<Needs> {
+    Some(match game {
         // Requisitos da Rockstar.
         GameId::GtaV => Needs {
             ram: (4, 8),
@@ -47,6 +47,21 @@ fn needs(game: GameId) -> Needs {
             ram: (16, 16),
             vram: (4, 8),
         },
+        GameId::Unreal(_) => return None,
+    })
+}
+
+/// Sem os requisitos do jogo, olha só para a força da placa.
+fn guess(pc: &Pc) -> Verdict {
+    let level = match pc.best_gpu() {
+        Some(gpu) if gpu.is_integrated() || gpu.is_weak() || gpu.vram_mb < 3_000 => Level::Lightest,
+        Some(gpu) if gpu.is_fast() => Level::Light,
+        _ => Level::Lighter,
+    };
+    Verdict {
+        rating: Rating::Unknown,
+        reasons: Vec::new(),
+        level,
     }
 }
 
@@ -64,8 +79,10 @@ fn rate(mb: u64, (minimum, recommended): (u32, u32)) -> Rating {
     }
 }
 
-pub fn judge(game: GameId, pc: &Pc) -> Verdict {
-    let needs = needs(game);
+pub fn judge(game: &GameId, pc: &Pc) -> Verdict {
+    let Some(needs) = needs(game) else {
+        return guess(pc);
+    };
     let mut reasons = Vec::new();
 
     let ram = rate(pc.ram_mb, needs.ram);
@@ -86,7 +103,7 @@ pub fn judge(game: GameId, pc: &Pc) -> Verdict {
         ));
     }
 
-    let slow = if game == GameId::Hogwarts {
+    let slow = if *game == GameId::Hogwarts {
         Rating::Unlikely
     } else {
         Rating::Poor
@@ -125,7 +142,7 @@ pub fn judge(game: GameId, pc: &Pc) -> Verdict {
                     to_gb(gpu.vram_mb)
                 ));
                 rating
-            } else if game == GameId::Hogwarts && !gpu.is_fast() {
+            } else if *game == GameId::Hogwarts && !gpu.is_fast() {
                 reasons.push(format!(
                     "{} fica abaixo da recomendada para este jogo.",
                     gpu.name

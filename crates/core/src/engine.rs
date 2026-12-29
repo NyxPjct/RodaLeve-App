@@ -1,19 +1,29 @@
 //! Junta tudo o que a tela precisa.
 
 use crate::{
+    desk::{self, Desk},
     exam::{self, Part, Stick},
     facts,
     fps::{Fps, Log, Measures},
-    games::{Folders, GameId, Level},
+    games::{self, Folders, GameId, Level},
+    guard::{Guard, Tick},
     hardware::Pc,
     light::{Light, LightError},
-    monster::{Monster, MonsterError, MonsterView},
+    monster::{Monster, MonsterError, MonsterView, Tuning},
     process::{self, Process},
     system::{System, Windows},
     verdict::{Verdict, judge},
 };
 use serde::Serialize;
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+/// Itens do Modo Monstro que não são ajustes do Windows.
+pub const GUARD: &str = "vigia";
+pub const AUTO_LIGHT: &str = "leve-sozinho";
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -30,7 +40,7 @@ pub enum EngineError {
 }
 
 type Result<T> = std::result::Result<T, EngineError>;
-type FindProcesses = Box<dyn Fn(&[&str]) -> io::Result<Vec<Process>> + Send + Sync>;
+type FindProcesses = Box<dyn Fn(&[String]) -> io::Result<Vec<Process>> + Send + Sync>;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PcView {
@@ -44,7 +54,7 @@ pub struct PcView {
 #[derive(Debug, Clone, Serialize)]
 pub struct GameView {
     pub id: GameId,
-    pub name: &'static str,
+    pub name: String,
     /// Já foi aberto neste PC, então tem configurações para mudar.
     pub found: bool,
     pub open: bool,
@@ -81,8 +91,12 @@ pub struct Target {
 }
 
 pub struct Engine {
+    folders: Folders,
     light: Light,
     monster: Monster,
+    guard: Guard,
+    /// Uma mudança nos jogos por vez, da tela ou do vigia.
+    changing: Mutex<()>,
     data: PathBuf,
     pc: Option<Pc>,
     measures: PathBuf,
@@ -96,8 +110,11 @@ impl Engine {
             .ok();
         Self {
             measures: data.join("medidas.json"),
-            light: Light::new(folders, data.clone()),
+            light: Light::new(folders.clone(), data.clone()),
+            folders,
             monster: Monster::new(Box::new(Windows), data.clone()),
+            guard: Guard::new(Box::new(desk::Windows), data.clone()),
+            changing: Mutex::new(()),
             data,
             pc,
             find: Box::new(process::find),
@@ -107,7 +124,7 @@ impl Engine {
     /// Troca a busca de programas abertos.
     pub fn with_processes(
         mut self,
-        find: impl Fn(&[&str]) -> io::Result<Vec<Process>> + Send + Sync + 'static,
+        find: impl Fn(&[String]) -> io::Result<Vec<Process>> + Send + Sync + 'static,
     ) -> Self {
         self.find = Box::new(find);
         self
@@ -119,8 +136,29 @@ impl Engine {
         self
     }
 
-    fn is_open(&self, game: GameId) -> io::Result<bool> {
-        Ok(!(self.find)(game.processes())?.is_empty())
+    /// Troca os programas que o vigia vê.
+    pub fn with_desk(mut self, desk: Box<dyn Desk>) -> Self {
+        self.guard = Guard::new(desk, self.data.clone());
+        self
+    }
+
+    pub fn guard(&self) -> &Guard {
+        &self.guard
+    }
+
+    fn change(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Os jogos com página própria e os da Unreal achados neste PC.
+    fn games(&self) -> Vec<GameId> {
+        let mut games = GameId::KNOWN.to_vec();
+        games.extend(games::discover(&self.folders));
+        games
+    }
+
+    fn is_open(&self, game: &GameId) -> io::Result<bool> {
+        Ok(!(self.find)(&game.processes())?.is_empty())
     }
 
     /// Medidas são só um registro: se o arquivo estragar, começa de novo.
@@ -132,26 +170,27 @@ impl Engine {
 
     pub fn view(&self) -> Result<View> {
         let log = self.log();
-        let games = GameId::ALL
+        let games = self
+            .games()
             .into_iter()
             .map(|id| {
                 let state = self
                     .light
-                    .level(id)
-                    .and_then(|level| Ok((level, self.light.holds(id)?)));
+                    .level(&id)
+                    .and_then(|level| Ok((level, self.light.holds(&id)?)));
                 let problem = state.as_ref().err().map(ToString::to_string);
                 let (level, holds) = state.unwrap_or_default();
                 Ok(GameView {
-                    id,
                     name: id.name(),
-                    found: self.light.is_found(id),
-                    open: self.is_open(id)?,
-                    verdict: self.pc.as_ref().map(|pc| judge(id, pc)),
+                    found: self.light.is_found(&id),
+                    open: self.is_open(&id)?,
+                    verdict: self.pc.as_ref().map(|pc| judge(&id, pc)),
                     level,
                     holds,
                     problem,
-                    measures: log.get(id),
-                    gain: log.gain(id),
+                    measures: log.get(&id),
+                    gain: log.gain(&id),
+                    id,
                 })
             })
             .collect::<Result<_>>()?;
@@ -164,38 +203,93 @@ impl Engine {
         Ok(View { pc, games })
     }
 
-    fn check_closed(&self, game: GameId) -> Result<()> {
+    fn check_closed(&self, game: &GameId) -> Result<()> {
         if self.is_open(game)? {
-            Err(EngineError::Open(game))
+            Err(EngineError::Open(game.clone()))
         } else {
             Ok(())
         }
     }
 
-    pub fn install(&self, game: GameId, level: Level) -> Result<()> {
+    pub fn install(&self, game: &GameId, level: Level) -> Result<()> {
+        let _busy = self.change();
+        self.install_now(game, level)?;
+        Ok(self.guard.remember_light(game, true)?)
+    }
+
+    fn install_now(&self, game: &GameId, level: Level) -> Result<()> {
         self.check_closed(game)?;
         Ok(self
             .light
             .apply(game, level, self.pc.as_ref().and_then(Pc::vram_gb))?)
     }
 
-    pub fn undo(&self, game: GameId) -> Result<()> {
+    pub fn undo(&self, game: &GameId) -> Result<()> {
+        let _busy = self.change();
+        self.undo_now(game)?;
+        // Foi a pessoa que tirou, então o vigia não coloca de volta.
+        Ok(self.guard.remember_light(game, false)?)
+    }
+
+    fn undo_now(&self, game: &GameId) -> Result<()> {
         self.check_closed(game)?;
         Ok(self.light.undo(game)?)
     }
 
-    pub fn to_measure(&self, game: GameId) -> Result<Target> {
-        let mut programs: Vec<String> = (self.find)(game.measured())?
+    fn best_level(&self, game: &GameId) -> Level {
+        self.pc
+            .as_ref()
+            .map_or(Level::Lighter, |pc| judge(game, pc).level)
+    }
+
+    /// Uma volta do vigia. Chame a cada segundo.
+    pub fn watch(&self) -> Tick {
+        self.guard.tick()
+    }
+
+    /// Deixa o modo leve pronto nos jogos fechados, para já valer quando abrirem. O jogo só lê os
+    /// ajustes ao abrir e regrava ao fechar, então é entre um e outro que dá para mexer. Devolve se
+    /// mudou algum.
+    pub fn keep_light(&self) -> bool {
+        let mut changed = false;
+        for game in self.games() {
+            if !self.guard.wants_light(&game) || !self.light.is_found(&game) {
+                continue;
+            }
+            let _busy = self.change();
+            let level = match self.light.level(&game) {
+                Ok(Some(level)) if self.light.holds(&game).unwrap_or(true) => {
+                    tracing::trace!("{level:?} continua valendo");
+                    continue;
+                }
+                Ok(level) => level.unwrap_or_else(|| self.best_level(&game)),
+                // Registro estragado: a página do jogo explica.
+                Err(_) => continue,
+            };
+            match self.install_now(&game, level) {
+                Ok(()) => {
+                    self.guard.note_light(&game);
+                    changed = true;
+                }
+                Err(EngineError::Open(_) | EngineError::Light(LightError::NothingToChange)) => {}
+                Err(error) => tracing::warn!("{}: {error}", game.name()),
+            }
+        }
+        changed
+    }
+
+    pub fn to_measure(&self, game: &GameId) -> Result<Target> {
+        let mut programs: Vec<String> = (self.find)(&game.measured())?
             .into_iter()
             .map(|process| process.name)
             .collect();
         programs.sort();
         programs.dedup();
         if programs.is_empty() {
-            return Err(EngineError::NotOpen(game));
+            return Err(EngineError::NotOpen(game.clone()));
         }
         Ok(Target {
-            game,
+            game: game.clone(),
             programs,
             level: self.light.level(game)?,
         })
@@ -203,7 +297,7 @@ impl Engine {
 
     pub fn record(&self, target: &Target, fps: Fps) -> Result<()> {
         let mut log = self.log();
-        log.add(target.game, target.level, fps);
+        log.add(target.game.clone(), target.level, fps);
         Ok(log.save(&self.measures)?)
     }
 
@@ -217,7 +311,7 @@ impl Engine {
         })
     }
 
-    fn has_light(&self, game: GameId) -> bool {
+    fn has_light(&self, game: &GameId) -> bool {
         // Registro estragado conta como instalado, para não ser ignorado em silêncio.
         !matches!(self.light.level(game), Ok(None))
     }
@@ -225,30 +319,66 @@ impl Engine {
     /// Ligado quando existe algo a desfazer, no Windows ou nos jogos.
     pub fn monster(&self) -> Result<MonsterView> {
         let mut view = self.monster.view()?;
-        view.on |= GameId::ALL.into_iter().any(|game| self.has_light(game));
+        let guard = self.guard.view();
+        view.on |= guard.on || self.games().iter().any(|game| self.has_light(game));
+        let own = |id: &str, name: &str, about, done| Tuning {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            about,
+            done,
+            suggested: true,
+        };
+        view.tunings.splice(
+            0..0,
+            [
+                own(
+                    GUARD,
+                    "Vigia dos jogos",
+                    "Quando qualquer jogo abre, passa a força do PC para ele e segura o resto.",
+                    guard.on,
+                ),
+                own(
+                    AUTO_LIGHT,
+                    "Modo leve automático",
+                    "Deixa o modo leve pronto antes de o jogo abrir e coloca de volta se o jogo trocar.",
+                    guard.on && guard.auto_light,
+                ),
+            ],
+        );
         Ok(view)
     }
 
     /// Prepara o Windows e os jogos escolhidos. Devolve o que não deu certo, sem parar o resto.
     pub fn turn_on(&self, tunings: &[String], games: &[GameId]) -> Result<Vec<String>> {
+        let _busy = self.change();
         let mut problems = self.monster.turn_on(tunings)?;
-        for &game in games.iter().filter(|game| !self.has_light(**game)) {
-            let level = self
-                .pc
-                .as_ref()
-                .map_or(Level::Lighter, |pc| judge(game, pc).level);
-            if let Err(error) = self.install(game, level) {
+        for game in self.games().iter().filter(|game| !self.has_light(game)) {
+            let wanted = games.contains(game);
+            if self.light.is_found(game) {
+                self.guard.remember_light(game, wanted)?;
+            }
+            if wanted && let Err(error) = self.install_now(game, self.best_level(game)) {
                 problems.push(format!("{}: {error}", game.name()));
             }
+        }
+        let chosen = |id: &str| tunings.iter().any(|tuning| tuning == id);
+        if chosen(AUTO_LIGHT) {
+            self.guard.set_auto_light(true)?;
+        }
+        if chosen(GUARD) || chosen(AUTO_LIGHT) {
+            self.guard.set_on(true)?;
         }
         Ok(problems)
     }
 
     /// Volta tudo o que o RodaLeve mudou, no Windows e nos jogos.
     pub fn turn_off(&self) -> Result<Vec<String>> {
+        let _busy = self.change();
+        self.guard.set_auto_light(false)?;
+        self.guard.set_on(false)?;
         let mut problems = Vec::new();
-        for game in GameId::ALL.into_iter().filter(|game| self.has_light(*game)) {
-            if let Err(error) = self.undo(game) {
+        for game in self.games().iter().filter(|game| self.has_light(game)) {
+            if let Err(error) = self.undo_now(game) {
                 problems.push(format!("{}: {error}", game.name()));
             }
         }

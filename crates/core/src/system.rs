@@ -34,8 +34,8 @@ pub trait System: Send + Sync {
 #[derive(Default)]
 pub struct Windows;
 
-#[cfg(windows)]
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// Programas que abrem junto com o Windows.
+pub(crate) const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 #[cfg(windows)]
 impl System for Windows {
@@ -52,6 +52,7 @@ impl System for Windows {
         match value.ty() {
             Type::U32 => Ok(Some(Value::Number(u32::try_from(value)?))),
             Type::Bytes => Ok(Some(Value::Bytes(value.to_vec()))),
+            Type::String | Type::ExpandString => Ok(Some(Value::Text(String::try_from(value)?))),
             _ => Err(io::Error::other("o ajuste está em um formato inesperado")),
         }
     }
@@ -67,11 +68,14 @@ impl System for Windows {
             (Slot::User { key, name }, Some(Value::Bytes(bytes))) => Ok(CURRENT_USER
                 .create(key)?
                 .set_bytes(name, Type::Bytes, bytes)?),
+            (Slot::User { key, name }, Some(Value::Text(text))) => {
+                Ok(CURRENT_USER.create(key)?.set_string(name, text)?)
+            }
             (Slot::User { key, name }, None) => CURRENT_USER
                 .create(key)?
                 .remove_value(name)
                 .or_else(missing),
-            _ => Err(io::Error::other("valor inválido para este ajuste")),
+            (Slot::PowerPlan, _) => Err(io::Error::other("valor inválido para este ajuste")),
         }
     }
 

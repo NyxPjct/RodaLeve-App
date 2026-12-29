@@ -251,8 +251,8 @@ impl Log {
         fs::rename(&beside, path)
     }
 
-    pub fn get(&self, game: GameId) -> Measures {
-        self.0.get(&game).cloned().unwrap_or_default()
+    pub fn get(&self, game: &GameId) -> Measures {
+        self.0.get(game).cloned().unwrap_or_default()
     }
 
     pub fn add(&mut self, game: GameId, level: Option<Level>, fps: Fps) {
@@ -267,8 +267,8 @@ impl Log {
     }
 
     /// Ganho em porcentagem, quando há as duas medições.
-    pub fn gain(&self, game: GameId) -> Option<i32> {
-        let measures = self.0.get(&game)?;
+    pub fn gain(&self, game: &GameId) -> Option<i32> {
+        let measures = self.0.get(game)?;
         let (without, with) = (measures.without?, measures.with?);
         Some(((with.average / without.average - 1.0) * 100.0).round() as i32)
     }

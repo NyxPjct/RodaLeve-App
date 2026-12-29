@@ -57,12 +57,12 @@ fn compares_before_and_after() {
         limit: None,
     };
     log.add(GameId::FiveM, None, sample(30.0));
-    assert_eq!(log.gain(GameId::FiveM), None);
+    assert_eq!(log.gain(&GameId::FiveM), None);
     log.add(GameId::FiveM, Some(Level::Lightest), sample(45.0));
     log.save(&path).unwrap();
     let log = fps::Log::load(&path).unwrap();
-    assert_eq!(log.gain(GameId::FiveM), Some(50));
-    assert_eq!(log.gain(GameId::GtaV), None);
+    assert_eq!(log.gain(&GameId::FiveM), Some(50));
+    assert_eq!(log.gain(&GameId::GtaV), None);
 }
 
 #[test]
@@ -83,9 +83,13 @@ fn finds_a_running_program_and_only_it() {
     let limit = if cfg!(windows) { usize::MAX } else { 15 };
     let name = me.file_name().unwrap().to_string_lossy();
     let name: String = name.chars().take(limit).collect();
-    let found = process::find(&["nao-existe.exe", &name]).unwrap();
+    let found = process::find(&["nao-existe.exe".into(), name.clone()]).unwrap();
     assert!(found.iter().any(|p| p.id == std::process::id()));
-    assert!(process::find(&["nao-existe.exe"]).unwrap().is_empty());
+    assert!(
+        process::find(&["nao-existe.exe".into()])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -167,7 +171,7 @@ fn old_measures_without_the_culprit_still_open() {
     .unwrap();
     let fps = fps::Log::load(&path)
         .unwrap()
-        .get(GameId::FiveM)
+        .get(&GameId::FiveM)
         .without
         .unwrap();
     assert_eq!((fps.average, fps.limit), (30.0, None));
