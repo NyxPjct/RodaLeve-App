@@ -41,9 +41,9 @@ impl App {
         self.engine.guard().is_on()
     }
 
-    /// Solta tudo o que o vigia segura.
-    pub fn release(&self) {
-        self.engine.guard().release();
+    /// Solta tudo o que o vigia segura, e nada mais é segurado.
+    pub fn close(&self) {
+        self.engine.guard().close();
     }
 
     /// Muda o vigia e devolve como ele ficou.

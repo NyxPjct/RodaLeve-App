@@ -39,7 +39,9 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
   espera por ela quando o jogo lê a pasta Documentos.
 - **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo e quem o abriu.
 - **Alt+Tab** solta tudo na hora, menos a prioridade do jogo.
-- **Se o RodaLeve cair**, o registro gravado antes de cada mudança diz o que soltar quando ele abrir de novo.
+- **Se o RodaLeve cair**, um segundo programa, que só espera por isso, lê o registro gravado antes de cada mudança e
+  solta tudo. Se os dois caírem, o RodaLeve solta quando abrir de novo.
+- **Nunca piora o jogo nem melhora os outros**: um jogo que já passava mais na frente continua assim.
 - **Se um programa recusar**, ele não insiste.
 
 ## O modo leve automático
@@ -47,3 +49,17 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
 O jogo lê os ajustes só quando abre e grava os dele quando fecha. Por isso o modo leve entra com o jogo fechado, e não no
 momento em que ele abre: quando o RodaLeve abre, quando um jogo fecha e a cada 30 segundos sem jogo. Desfazer em um jogo
 desliga o automático só nele.
+
+## Supernova 5000 e Kaibam 777
+
+Pedido em 2026-12-30: uma placa de vídeo e um processador virtuais, para o RodaLeve ser um segundo computador dentro do PC.
+
+Um programa não cria a força de uma placa ou de um processador. As duas peças são uma camada em cima das que existem. O jogo
+continua vendo o nome verdadeiro delas, e a tela só mostra o que acontece de verdade.
+
+- **Supernova 5000**: os programas segurados vão para o fim da fila da placa; o modo leve desenha menos pontos e amplia o
+  resto; em PC com duas placas, os jogos abrem na mais forte a partir da segunda vez. O ganho só aparece depois de medido.
+- **Kaibam 777**: os programas segurados ficam nos núcleos econômicos ou, sem eles, em um quarto dos núcleos. Com menos de
+  4 núcleos não há divisão. O jogo pode usar todos e nunca entra no modo econômico.
+- **Só os segurados são confinados.** Prender o Discord ou um programa desconhecido em poucos núcleos poderia cortar a voz.
+- **O jogo não ganha prioridade máxima na placa**, porque isso pode travar quem transmite a tela.

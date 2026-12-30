@@ -249,6 +249,16 @@ impl Engine {
             .map_or(Level::Lighter, |pc| judge(game, pc).level)
     }
 
+    /// Com o vigia ligado, ele continua abrindo com o Windows. Chame quando o RodaLeve abrir.
+    pub fn keep_startup(&self) {
+        let _busy = self.change();
+        if self.guard.is_on()
+            && let Err(error) = self.monster.keep_startup()
+        {
+            tracing::warn!("inicialização: {error}");
+        }
+    }
+
     /// Uma volta do vigia. Chame a cada segundo.
     pub fn watch(&self) -> Tick {
         let mut tick = self.guard.tick();
@@ -355,7 +365,7 @@ impl Engine {
                 own(
                     GUARD,
                     "Vigia dos jogos",
-                    "Quando qualquer jogo abre, passa a força do PC para ele e segura o resto.",
+                    "Quando qualquer jogo abre, liga a Supernova 5000 e o Kaibam 777 para ele e segura o resto.",
                     on,
                 ),
                 own(

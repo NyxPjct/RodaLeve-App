@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { install, levelName, levels, measure, undo, type Game, type Level, type View } from "./api";
+  import { install, levelName, levels, measure, undo, type Game, type GameId, type Job, type Level, type View } from "./api";
+  import type { SvelteMap } from "svelte/reactivity";
   import Second from "./Second.svelte";
 
-  let { game, onview }: { game: Game; onview: (view: View) => void } = $props();
+  let { game, jobs, onview }: { game: Game; jobs: SvelteMap<GameId, Job>; onview: (view: View) => void } = $props();
 
   let chosen = $state<Level | null>(null);
-  let busy = $state<"install" | "undo" | "measure" | null>(null);
-  let error = $state("");
+  let busy = $derived(jobs.get(game.id)?.what ?? null);
+  let error = $derived(jobs.get(game.id)?.error ?? "");
 
   let recommended = $derived(game.verdict?.level ?? "lighter");
   let level = $derived(chosen ?? game.level ?? recommended);
@@ -33,16 +34,15 @@
   };
   let limit = $derived((game.level ? game.measures.with : game.measures.without)?.limit);
 
-  async function run(what: typeof busy, action: () => Promise<View>) {
-    busy = what;
-    error = "";
+  async function run(what: Job["what"], action: () => Promise<View>) {
+    const { id } = game;
+    jobs.set(id, { what, error: "" });
     try {
       onview(await action());
       chosen = null;
+      jobs.delete(id);
     } catch (reason) {
-      error = String(reason);
-    } finally {
-      busy = null;
+      jobs.set(id, { what: null, error: String(reason) });
     }
   }
 </script>
@@ -118,7 +118,6 @@
     </div>
     <p class="weak">
       {servers[game.id] ?? "Muda só o que o menu do próprio jogo muda, então vale também nos servidores dele."}
-      {#if game.level}Antes de desinstalar o RodaLeve, desfaça.{/if}
     </p>
   </section>
 

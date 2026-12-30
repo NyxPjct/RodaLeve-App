@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     chooseCare,
     guard as load,
@@ -12,11 +12,16 @@
     type GuardProgram,
   } from "./api";
 
-  let { onchange, stamp }: { onchange: () => void; stamp: unknown } = $props();
+  let {
+    onchange,
+    stamp,
+    guard = $bindable(null),
+  }: { onchange: () => void; stamp: unknown; guard: Guard | null } = $props();
 
-  let guard = $state<Guard | null>(null);
   let error = $state("");
   let busy = $state(false);
+  /** Muda quando a pessoa faz algo, para uma leitura atrasada não apagar o resultado. */
+  let changes = 0;
 
   const cares: { id: Care; name: string }[] = [
     { id: "leave", name: "Deixar em paz" },
@@ -31,26 +36,40 @@
   let playing = $derived(guard?.playing);
   let last = $derived(guard?.last);
 
+  async function refresh() {
+    const before = changes;
+    try {
+      const next = await load();
+      if (before !== changes) return;
+      guard = next;
+      error = "";
+    } catch (reason) {
+      error = String(reason);
+    }
+  }
+
   async function run(action: () => Promise<Guard>) {
     busy = true;
+    changes += 1;
     try {
       guard = await action();
       error = "";
     } catch (reason) {
       error = String(reason);
     } finally {
+      changes += 1;
       busy = false;
     }
   }
 
   onMount(() => {
-    const stop = onGuard(() => void run(load));
+    const stop = onGuard(() => void refresh());
     return () => void stop.then((off) => off());
   });
   // O botão grande do Modo Monstro também liga e desliga o vigia.
   $effect(() => {
     void stamp;
-    void run(load);
+    untrack(() => void refresh());
   });
 
   async function toggle() {
@@ -88,7 +107,7 @@
         </p>
         {#if playing.held.length}
           <ul class="held">
-            {#each playing.held as item (item.name)}
+            {#each playing.held as item, index (index)}
               <li>{item.name}, {item.how === "stop" ? "parado por trás" : "segurado"}</li>
             {/each}
           </ul>

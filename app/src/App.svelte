@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { levelName, onGuard, view as load, type GameId, type View } from "./api";
+  import { SvelteMap } from "svelte/reactivity";
+  import { levelName, onGuard, view as load, type GameId, type Job, type View } from "./api";
   import GamePage from "./Game.svelte";
   import MonsterPage from "./Monster.svelte";
   import Upscaler from "./Upscaler.svelte";
@@ -9,13 +10,24 @@
   let page = $state<GameId | "monster" | "others">("monster");
   let monsterOn = $state(false);
   let error = $state("");
+  /** Continua aqui quando a pessoa troca de página no meio. */
+  const jobs = new SvelteMap<GameId, Job>();
+  /** Muda quando a pessoa faz algo, para uma leitura atrasada não apagar o resultado. */
+  let changes = 0;
 
   let game = $derived(view?.games.find((game) => game.id === page));
   let pc = $derived(view?.pc);
 
+  function show(next: View) {
+    changes += 1;
+    view = next;
+  }
+
   async function refresh() {
+    const before = changes;
     try {
-      view = await load();
+      const next = await load();
+      if (before === changes) view = next;
       error = "";
     } catch (reason) {
       error = String(reason);
@@ -71,12 +83,12 @@
   <main>
     {#if error}<p class="notice error" role="alert">{error}</p>{/if}
     {#if page === "monster" && view}
-      <MonsterPage {view} onview={(next) => (view = next)} onstate={(on) => (monsterOn = on)} />
+      <MonsterPage {view} onview={show} onstate={(on) => (monsterOn = on)} />
     {:else if page === "others"}
       <Upscaler />
     {:else if game}
       {#key game.id}
-        <GamePage {game} onview={(next) => (view = next)} />
+        <GamePage {game} {jobs} onview={show} />
       {/key}
     {/if}
   </main>

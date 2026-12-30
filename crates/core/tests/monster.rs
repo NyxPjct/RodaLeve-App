@@ -375,9 +375,31 @@ fn a_game_opens_on_the_strong_gpu() {
     pc.windows
         .set(&changed[0].0, Value::Text("GpuPreference=1;".into()));
     assert!(!pc.monster.use_strong_gpu(GAME).unwrap());
+    // Os programas da loja da Microsoft não são achados pela pasta.
+    let store = r"C:\Program Files\WindowsApps\Jogo_1.0\jogo.exe";
+    assert!(!pc.monster.use_strong_gpu(store).unwrap());
     assert!(pc.monster.turn_off().unwrap().is_empty());
     assert_eq!(
         pc.windows.get(&changed[0].0),
         Some(Value::Text("GpuPreference=1;".into()))
     );
+}
+
+/// O desinstalador da versão antiga, quando roda antes de atualizar, tira o vigia da inicialização.
+#[test]
+fn an_update_does_not_stop_the_guard_from_starting_with_windows() {
+    let pc = pc();
+    pc.monster.keep_startup().unwrap();
+    assert_eq!(pc.windows.get("RodaLeve"), None, "ninguém pediu");
+
+    pc.monster.turn_on(&["abrir-sozinho".into()]).unwrap();
+    let started = pc.windows.get("RodaLeve");
+    assert!(started.is_some());
+    pc.windows.0.lock().unwrap().values.remove("RodaLeve");
+    pc.monster.keep_startup().unwrap();
+    assert_eq!(pc.windows.get("RodaLeve"), started);
+
+    assert!(pc.monster.turn_off().unwrap().is_empty());
+    pc.monster.keep_startup().unwrap();
+    assert_eq!(pc.windows.get("RodaLeve"), None);
 }

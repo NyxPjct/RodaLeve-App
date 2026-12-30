@@ -18,6 +18,7 @@ const PAUSED: [u8; 12] = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const SELF: &str = "RodaLeve";
 /// Abre só o vigia, sem janela.
 pub const HIDDEN: &str = "--vigia";
+const STARTUP: &str = "abrir-sozinho";
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const FAST_WINDOW: &str = "SwapEffectUpgradeEnable";
 const STRONG_GPU: &str = "GpuPreference";
@@ -141,6 +142,14 @@ fn already(slot: &Slot, now: Option<&Value>, wanted: &Value) -> bool {
     }
 }
 
+/// Onde o Windows guarda que o RodaLeve abre com ele.
+fn startup() -> Slot {
+    Slot::User {
+        key: RUN.to_owned(),
+        name: SELF.to_owned(),
+    }
+}
+
 impl Monster {
     pub fn new(system: Box<dyn System>, data: PathBuf) -> Self {
         let program = std::env::current_exe().ok();
@@ -251,24 +260,21 @@ impl Monster {
         ));
         if let Some(program) = &self.program {
             plans.push(plan(
-                "abrir-sozinho",
+                STARTUP,
                 "Vigia abre com o Windows",
                 "Fica só perto do relógio, sem abrir janela.",
                 vec![(
-                    Slot::User {
-                        key: RUN.to_owned(),
-                        name: SELF.to_owned(),
-                    },
+                    startup(),
                     Value::Text(format!("\"{}\" {HIDDEN}", program.display())),
                 )],
             ));
         }
-        let mut startup = self.system.startup().unwrap_or_else(|error| {
+        let mut programs = self.system.startup().unwrap_or_else(|error| {
             tracing::warn!("inicialização não lida: {error}");
             Vec::new()
         });
-        startup.retain(|name| name != SELF);
-        plans.extend(startup.into_iter().map(|name| {
+        programs.retain(|name| name != SELF);
+        plans.extend(programs.into_iter().map(|name| {
             let plain = name.to_lowercase().replace(' ', "");
             Plan {
                 id: format!("inicio:{name}"),
@@ -360,6 +366,10 @@ impl Monster {
     /// Pede ao Windows para abrir este programa na placa de vídeo mais forte. Vale na próxima vez
     /// que ele abrir. Devolve se mudou algo.
     pub fn use_strong_gpu(&self, program: &str) -> Result<bool> {
+        // Os da loja da Microsoft não são achados pela pasta.
+        if program.contains(r"\WindowsApps\") {
+            return Ok(false);
+        }
         let slot = Slot::User {
             key: DIRECTX.to_owned(),
             name: program.to_owned(),
@@ -388,6 +398,16 @@ impl Monster {
             return Err(error.into());
         }
         Ok(true)
+    }
+
+    /// O desinstalador de uma versão antiga, usado para atualizar, tira o vigia da inicialização.
+    pub fn keep_startup(&self) -> Result<()> {
+        let slot = startup();
+        let asked = self.record()?.iter().any(|change| change.slot == slot);
+        if asked && self.system.read(&slot)?.is_none() {
+            self.turn_on(&[STARTUP.to_owned()])?;
+        }
+        Ok(())
     }
 
     /// Volta tudo. O que o Windows recusar fica registrado para tentar de novo.

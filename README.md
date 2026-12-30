@@ -6,6 +6,8 @@ Programa gratuito e de código aberto que tira de um PC fraco tudo o que ele tem
   com um clique.
 - **Vigia dos jogos**: percebe que um jogo abriu, qualquer um, passa a força do PC para ele e segura o que gasta
   por trás. Quando você sai do jogo, tudo volta ao normal.
+- **Supernova 5000 e Kaibam 777**: a placa de vídeo e o processador virtuais do RodaLeve. São uma camada em cima
+  das peças de verdade: tiram o máximo delas para o jogo, e não criam força nova.
 - **Modo leve automático**: deixa o jogo mais leve antes de ele abrir e coloca de volta se o jogo trocar.
 - **Medir agora**: mostra o FPS antes e depois, e se quem segura é a placa de vídeo, o processador ou um
   limite de FPS.
@@ -24,6 +26,7 @@ O GTA V Enhanced ainda não é compatível.
 
 ## O que esperar
 
+- A Supernova 5000 não vira uma placa mais cara. Quem desenha o jogo continua sendo a placa do seu PC.
 - A imagem fica mais feia. É daí que vem o ganho.
 - Um PC muito abaixo do mínimo do jogo continua sem rodar bem. O RodaLeve avisa antes.
 - Um servidor pesado continua pesado.
@@ -39,14 +42,15 @@ enquanto roda.
 **No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: plano de energia,
 gravação de jogos da Xbox, Modo de Jogo, jogos em janela, transparência, programas que abrem sozinhos e o próprio
 RodaLeve abrindo com o Windows, para o vigia funcionar. Ele não troca driver, não faz overclock e não desliga
-antivírus nem serviços.
+antivírus nem serviços. Em PC com duas placas de vídeo, pede ao Windows para abrir cada jogo na mais forte.
 
 **Nos programas abertos**, só enquanto o jogo está na frente: o jogo ganha prioridade, as partes escondidas do
-navegador param e os programas que gastam muito esperam a vez. Nada é fechado. Ele nunca mexe no Windows, no
+navegador param e os programas que gastam muito esperam a vez, em poucos núcleos do processador. Nada é fechado, e um
+segundo programa pequeno solta tudo se o RodaLeve cair. Ele nunca mexe no Windows, no
 antivírus, no antitrapaça nem no programa da placa de vídeo. Se o jogo recusar a prioridade, ele não insiste. Você
 escolhe o que fazer com cada programa.
 
-Antes de desinstalar o RodaLeve, clique em **Voltar tudo ao que era**, no Modo Monstro.
+Para desfazer, clique em **Voltar tudo ao que era**, no Modo Monstro. O desinstalador também oferece isso.
 
 O medidor é o [PresentMon](https://github.com/GameTechDev/PresentMon), da Intel. Ele precisa da permissão
 de administrador do Windows. O PresentMon e o Magpie são baixados das páginas oficiais, em versão fixa e

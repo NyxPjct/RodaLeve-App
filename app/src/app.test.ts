@@ -24,12 +24,13 @@ const base: Game = {
   verdict: { rating: "fair", reasons: ["Seu PC tem 8 GB de memória e o recomendado é 16 GB."], level: "lighter" },
   level: null,
   holds: false,
+  pixels: null,
   measures: { without: null, with: null, level: null },
   gain: null,
   problem: null,
 };
 const viewWith = (fivem: Partial<Game> = {}): View => ({
-  pc: { ram_gb: 8, cpu: "Intel(R) Core(TM) i3-4170", gpu: "NVIDIA GeForce GTX 750 Ti", vram_gb: 2 },
+  pc: { ram_gb: 8, cpu: "Intel(R) Core(TM) i3-4170", gpu: "NVIDIA GeForce GTX 750 Ti", vram_gb: 2, two_gpus: false },
   games: [
     { ...base, ...fivem },
     { ...base, id: "gta-v", name: "GTA V", found: false },
@@ -94,6 +95,7 @@ const guardWith = (more: Partial<Guard> = {}): Guard => ({
     { name: "Discord", exe: "Discord.exe", ram_mb: 412, care: "leave", chosen: false },
   ],
   lightened: [],
+  cores: { total: 6, shared: 1 },
   ...more,
 });
 
@@ -418,7 +420,10 @@ test("um aviso atrasado do vigia não desfaz o botão que a pessoa apertou", asy
   await screen.findByRole("button", { name: "Desligar vigia" });
   const old = late<Guard>();
   answers.guard = () => old.waiting;
-  answers.set_guard = () => guardWith({ on: false });
+  answers.set_guard = () => {
+    answers.guard = () => guardWith({ on: false });
+    return guardWith({ on: false });
+  };
   listeners.get("guard")!.forEach((then) => then({ payload: null }));
   await userEvent.click(screen.getByRole("button", { name: "Desligar vigia" }));
   old.answer(guardWith());
@@ -450,4 +455,53 @@ test("problemas e programas com o mesmo nome não quebram a tela", async () => {
   expect(await screen.findAllByText("Atualizador, segurado")).toHaveLength(2);
   await userEvent.click(await screen.findByRole("button", { name: "Voltar tudo ao que era" }));
   expect(await screen.findAllByText(/Atualizador: o Windows/)).toHaveLength(2);
+});
+
+test("a medição continua na tela quando a pessoa troca de página", async () => {
+  const slow = late<View>();
+  answers.measure = () => slow.waiting;
+  await openFiveM();
+  await userEvent.click(await screen.findByRole("button", { name: "Medir agora" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Outros jogos/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^FiveM/ }));
+  expect(await screen.findByRole("button", { name: "Medindo…" })).toBeDisabled();
+  slow.answer(viewWith({ measures: { without: { average: 48, worst: 22 }, with: null, level: null } }));
+  expect(await screen.findByRole("button", { name: "Medir agora" })).toBeEnabled();
+});
+
+const piece = async (name: string) => within(await screen.findByRole("article", { name }));
+
+test("a Supernova e o Kaibam dizem o que fazem de verdade neste PC", async () => {
+  answers.view = () => viewWith({ level: "lighter", holds: true, pixels: 56, gain: 38 });
+  render(App);
+  const supernova = await piece("Supernova 5000");
+  expect(supernova.getByText("Pronta, esperando um jogo")).toBeVisible();
+  expect(supernova.getByText(/em cima da NVIDIA GeForce GTX 750 Ti/)).toBeVisible();
+  expect(supernova.getByText(/FiveM: desenha 56% dos pontos/)).toBeVisible();
+  expect(supernova.getByText(/Medido no FiveM: 38%\s+mais quadros/)).toBeVisible();
+  expect(supernova.queryByText(/duas placas/)).toBeNull();
+  const kaibam = await piece("Kaibam 777");
+  expect(kaibam.getByText(/só usam 1 dos 6 núcleos. Os outros 5 ficam livres deles/)).toBeVisible();
+  expect(screen.getByText(/Força nova elas não criam/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /^Placa de vídeo com Supernova 5000: dá para melhorar/ })).toBeVisible();
+});
+
+test("a Supernova não inventa ganho que não foi medido", async () => {
+  render(App);
+  const supernova = await piece("Supernova 5000");
+  expect(supernova.getByText(/ainda não foi medido/)).toBeVisible();
+  expect(supernova.queryByText(/mais quadros/)).toBeNull();
+});
+
+test("notebook com duas placas e processador pequeno", async () => {
+  const view = viewWith();
+  answers.view = () => ({ ...view, pc: { ...view.pc!, two_gpus: true } });
+  answers.guard = () => guardWith({ on: false, cores: { total: 2, shared: 0 } });
+  render(App);
+  const supernova = await piece("Supernova 5000");
+  expect(supernova.getByText(/tem duas placas de vídeo. Ligue/)).toBeVisible();
+  const kaibam = await piece("Kaibam 777");
+  expect(kaibam.getByText("Desligado. Ligue o vigia")).toBeVisible();
+  expect(kaibam.getByText(/São só 2 núcleos, poucos para separar/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /^Processador:/ })).toBeVisible();
 });

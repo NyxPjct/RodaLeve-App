@@ -9,6 +9,7 @@
     turnOn,
     type Changed,
     type Exam,
+    type Guard,
     type Link,
     type Monster,
     type State,
@@ -16,6 +17,7 @@
   } from "./api";
   import Card from "./Card.svelte";
   import GuardPanel from "./Guard.svelte";
+  import Pieces from "./Pieces.svelte";
   import Xray from "./Xray.svelte";
 
   let {
@@ -26,6 +28,9 @@
 
   let exam = $state<Exam | null>(null);
   let monster = $state<Monster | null>(null);
+  let guard = $state<Guard | null>(null);
+  /** Muda quando a pessoa faz algo, para uma leitura atrasada não apagar o resultado. */
+  let changes = 0;
   let busy = $state<"exam" | "on" | "off" | null>("exam");
   let problems = $state<string[]>([]);
   /** Só o que a pessoa marcou ou desmarcou. */
@@ -64,10 +69,15 @@
     onstate(next.on);
   }
 
-  const reload = () =>
-    load().then(show, (reason) => {
+  async function reload() {
+    const before = changes;
+    try {
+      const next = await load();
+      if (before === changes) show(next);
+    } catch (reason) {
       problems = [String(reason)];
-    });
+    }
+  }
 
   async function check() {
     busy = "exam";
@@ -88,8 +98,10 @@
   async function change(what: "on" | "off", action: () => Promise<Changed>) {
     busy = what;
     problems = [];
+    changes += 1;
     try {
       const next = await action();
+      changes += 1;
       onview(next.view);
       show(next.monster);
       problems = next.problems;
@@ -152,18 +164,22 @@
       {/if}
     </div>
   </div>
-  <Xray {exam} on={monster?.on ?? false} />
+  <Xray {exam} on={monster?.on ?? false} named={guard?.on ?? false} />
 </section>
 
 {#if monster?.problem}
   <p class="notice error" role="alert">{monster.problem}</p>
 {:else if problems.length}
   <div class="notice error" role="alert">
-    {#each problems as problem (problem)}<p>{problem}</p>{/each}
+    {#each problems as problem, index (index)}<p>{problem}</p>{/each}
   </div>
 {/if}
 
-<GuardPanel stamp={monster} onchange={reload} />
+{#if guard}
+  <Pieces {guard} {view} strong={tunings.some((t) => t.id === "placa-forte" && t.done)} />
+{/if}
+
+<GuardPanel stamp={monster} onchange={reload} bind:guard />
 
 {#if exam}
   <section aria-labelledby="parts">

@@ -16,17 +16,19 @@ export type Game = {
   verdict: { rating: Rating; reasons: string[]; level: Level } | null;
   level: Level | null;
   holds: boolean;
+  /** Quantos por cento dos pontos da tela o jogo desenha; o resto é ampliado. */
+  pixels: number | null;
   measures: { without: Fps | null; with: Fps | null; level: Level | null };
   gain: number | null;
   /** Algo impede de mexer neste jogo. */
   problem: string | null;
 };
-export type Pc = { ram_gb: number; cpu: string; gpu: string | null; vram_gb: number | null };
+export type Pc = { ram_gb: number; cpu: string; gpu: string | null; vram_gb: number | null; two_gpus: boolean };
 export type View = { pc: Pc | null; games: Game[] };
 export type Progress = { done: number; total: number | null };
 
 export type State = "bad" | "improve" | "unknown" | "good";
-export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs";
+export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power";
 export type Link = "amd-driver" | "nvidia-driver" | "intel-driver" | "screen-settings";
 export type Part = {
   id: PartId;
@@ -60,7 +62,12 @@ export type Guard = {
   last: { name: string; exe: string; minutes: number; held: string[]; freed_mb: number } | null;
   programs: GuardProgram[];
   lightened: string[];
+  /** Os programas segurados só usam `shared` dos núcleos. Zero: são poucos para dividir. */
+  cores: { total: number; shared: number };
 };
+
+/** Uma medição ou mudança em andamento em um jogo, e o que deu errado na última. */
+export type Job = { what: "install" | "undo" | "measure" | null; error: string };
 
 export const guard = () => invoke<Guard>("guard");
 export const setGuard = (on: boolean) => invoke<Guard>("set_guard", { on });

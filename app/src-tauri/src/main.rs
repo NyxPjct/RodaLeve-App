@@ -3,11 +3,18 @@
 mod commands;
 
 use commands::App;
-use rodaleve_core::{engine::Engine, games::Folders, hardware, monster::HIDDEN};
+use rodaleve_core::{
+    engine::Engine,
+    games::Folders,
+    guard::{self, RESCUE},
+    hardware,
+    monster::HIDDEN,
+};
 use std::{
     fs::File,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::Path,
+    path::{Path, PathBuf},
+    process::Command,
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -22,6 +29,23 @@ use tauri::{
 const CHECK_LIGHT: u32 = 30;
 /// Depois que um jogo fecha, ele ainda grava os ajustes por um instante.
 const AFTER_CLOSING: u32 = 4;
+
+/// Volta tudo ao que era e sai. O desinstalador usa.
+const UNDO: &str = "--desfaz";
+
+/// Abre um segundo programa, pequeno, que solta o que o vigia segura se este aqui cair.
+fn start_rescuer(data: &Path) {
+    let started = std::env::current_exe().and_then(|program| {
+        Command::new(program)
+            .arg(RESCUE)
+            .arg(std::process::id().to_string())
+            .arg(data)
+            .spawn()
+    });
+    if let Err(error) = started {
+        tracing::warn!("sem o segundo programa: {error}");
+    }
+}
 
 /// Só o diário da última vez que o app abriu, para ajudar a achar problemas.
 fn start_log(dir: &Path) {
@@ -114,8 +138,21 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
 }
 
 fn main() {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == RESCUE) {
+        let parent = arguments.next().and_then(|id| id.to_str()?.parse().ok());
+        if let (Some(parent), Some(data)) = (parent, arguments.next()) {
+            guard::rescue(parent, PathBuf::from(data));
+        }
+        return;
+    }
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            // O Windows pode tentar abrir o vigia com o RodaLeve já aberto.
+            if !arguments.iter().any(|argument| argument == HIDDEN) {
+                show(app);
+            }
+        }))
         .setup(|app| {
             let path = app.path();
             let data = path.app_local_data_dir()?;
@@ -127,7 +164,17 @@ fn main() {
                 roaming: path.config_dir()?,
                 local: path.local_data_dir()?,
             };
-            let engine = Arc::new(Engine::new(folders, data.join("jogos"), hardware::detect()));
+            let records = data.join("jogos");
+            let engine = Arc::new(Engine::new(folders, records.clone(), hardware::detect()));
+            if std::env::args().any(|argument| argument == UNDO) {
+                let problems = engine
+                    .turn_off()
+                    .unwrap_or_else(|error| vec![error.to_string()]);
+                for problem in &problems {
+                    tracing::warn!("{problem}");
+                }
+                std::process::exit(i32::from(!problems.is_empty()));
+            }
             app.manage(App::new(Arc::clone(&engine), data));
             let hidden = std::env::args().any(|argument| argument == HIDDEN);
             if hidden && !engine.guard().is_on() {
@@ -138,6 +185,8 @@ fn main() {
                 // Sem o ícone, abrir o RodaLeve de novo mostra a janela.
                 tracing::warn!("sem ícone perto do relógio: {error}");
             }
+            engine.keep_startup();
+            start_rescuer(&records);
             watch(app.handle().clone(), engine);
             if !hidden {
                 show(app.handle());
@@ -169,7 +218,7 @@ fn main() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } if app.state::<App>().is_guarding() => api.prevent_exit(),
-        RunEvent::Exit => app.state::<App>().release(),
+        RunEvent::Exit => app.state::<App>().close(),
         _ => {}
     });
 }

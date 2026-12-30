@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Exam, PartId, State } from "./api";
 
-  let { exam, on }: { exam: Exam | null; on: boolean } = $props();
+  let { exam, on, named }: { exam: Exam | null; on: boolean; named: boolean } = $props();
 
   const words: Record<State, string> = {
     bad: "arrume primeiro",
@@ -10,13 +10,16 @@
     good: "boa",
   };
   const state = (id: PartId): State => exam?.parts.find((part) => part.id === id)?.state ?? "unknown";
+  /** As peças que o vigia liga por cima das de verdade. */
+  const names: Partial<Record<PartId, string>> = { gpu: "Supernova 5000", cpu: "Kaibam 777" };
+  const extra = (id: PartId) => (named && names[id]) || "";
   // Sem a leitura da placa-mãe, desenha dois encaixes sem dizer se há pente.
   let slots = $derived((exam?.slots.length ? exam.slots : [null, null]).slice(0, 8));
   let known = $derived(Boolean(exam?.slots.length));
 </script>
 
-{#snippet spot(id: PartId, name: string, x: number, y: number, w: number, h: number, labelY: number)}
-  <a href="#peca-{id}" class={["spot", state(id)]} aria-label="{name}: {words[state(id)]}">
+{#snippet spot(id: PartId, part: string, x: number, y: number, w: number, h: number, labelY: number)}
+  <a href="#peca-{id}" class={["spot", state(id)]} aria-label="{part}{extra(id) && ` com ${extra(id)}`}: {words[state(id)]}">
     <rect class="hit" x={x - 6} y={y - 6} width={w + 12} height={h + 12} />
     {#if id === "memory"}
       {#each slots as slot, index (index)}
@@ -46,7 +49,7 @@
     {:else if id === "programs"}
       <path class="line" d="M{x} {y + 12}h{w}" />
     {/if}
-    <text {x} y={labelY}>{name}</text>
+    <text {x} y={labelY}>{extra(id) || part}</text>
   </a>
 {/snippet}
 

@@ -431,6 +431,9 @@ fn load<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
     })
 }
 
+/// Abre o RodaLeve só para [`rescue`], com o número do outro e a pasta dos registros.
+pub const RESCUE: &str = "--solta";
+
 /// Roda em um segundo programa, ao lado do RodaLeve: espera ele acabar e solta o que tiver ficado
 /// segurado. Se o RodaLeve saiu direito, não sobrou nada.
 pub fn rescue(rodaleve: u32, data: PathBuf) {
