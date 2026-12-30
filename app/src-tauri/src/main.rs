@@ -146,14 +146,19 @@ fn main() {
         }
         return;
     }
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+    let undo = std::env::args().any(|argument| argument == UNDO);
+    let mut builder = tauri::Builder::default();
+    // Desfazer não pode ser entregue a um RodaLeve já aberto, que só mostraria a janela.
+    if !undo {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             // O Windows pode tentar abrir o vigia com o RodaLeve já aberto.
             if !arguments.iter().any(|argument| argument == HIDDEN) {
                 show(app);
             }
-        }))
-        .setup(|app| {
+        }));
+    }
+    let app = builder
+        .setup(move |app| {
             let path = app.path();
             let data = path.app_local_data_dir()?;
             start_log(&data);
@@ -166,7 +171,7 @@ fn main() {
             };
             let records = data.join("jogos");
             let engine = Arc::new(Engine::new(folders, records.clone(), hardware::detect()));
-            if std::env::args().any(|argument| argument == UNDO) {
+            if undo {
                 let problems = engine
                     .turn_off()
                     .unwrap_or_else(|error| vec![error.to_string()]);
