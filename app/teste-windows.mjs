@@ -6,7 +6,7 @@
 // O instalador velho precisa ter sido montado com GITHUB_API_URL e GITHUB_SERVER_URL iguais a SITE.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, openSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -35,6 +35,8 @@ const running = () =>
     .filter(Boolean);
 const startsWithWindows = () =>
   shell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').RodaLeve`);
+
+const powerPlan = () => shell("powercfg /getactivescheme").match(/[0-9a-f-]{36}/i)?.[0];
 
 function check(ok, text) {
   if (!ok) throw new Error(text);
@@ -96,6 +98,48 @@ const click = (name) =>
     return true;
   })()`);
 
+/** Olha a janela por 20 segundos e diz quanto dela chegou a ficar branca, em %. */
+const whitest = () =>
+  Number(
+    shell(`
+      Add-Type -ReferencedAssemblies System.Drawing @"
+        using System; using System.Drawing; using System.Runtime.InteropServices;
+        public class Look {
+          [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+          [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, int[] rect);
+          public static int White(IntPtr window) {
+            int[] r = new int[4];
+            GetWindowRect(window, r);
+            int width = r[2] - r[0], height = r[3] - r[1], white = 0, all = 0;
+            if (width < 50 || height < 50) return -1;
+            using (var picture = new Bitmap(width, height)) {
+              using (var g = Graphics.FromImage(picture)) {
+                var target = g.GetHdc();
+                PrintWindow(window, target, 2);
+                g.ReleaseHdc(target);
+              }
+              // Sem a barra do título.
+              for (int x = 0; x < width; x += 6)
+                for (int y = 40; y < height; y += 6) {
+                  var c = picture.GetPixel(x, y);
+                  all++;
+                  if (c.R > 250 && c.G > 250 && c.B > 250) white++;
+                }
+            }
+            return 100 * white / all;
+          }
+        }
+"@
+      $most = -1
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      while ($clock.Elapsed.TotalSeconds -lt 20) {
+        $window = (Get-Process RodaLeve -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
+        if ($window) { $most = [Math]::Max($most, [Look]::White($window)) }
+        Start-Sleep -Milliseconds 300
+      }
+      $most`),
+  );
+
 const installer = readFileSync(newInstaller);
 const server = createServer((request, response) => {
   if (request.url === `/repos/${REPO}/releases/latest`) {
@@ -130,12 +174,12 @@ try {
   execFileSync(oldInstaller, ["/S"]);
   const before = installed();
   check(before !== newVersion, `a versão velha instalou (${before})`);
-  mkdirSync(join(data, "jogos"), { recursive: true });
-  writeFileSync(guard, '{"on":true,"auto_light":true}');
+  const plan = powerPlan();
 
   // Na primeira vez, o WebView2 ainda está se preparando e às vezes não responde ao teste.
   open();
-  await sleep(20000);
+  const white = whitest();
+  check(white >= 0 && white < 20, `a primeira abertura não fica em branco (no máximo ${white}%)`);
   shell("Stop-Process -Name RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue");
   await sleep(3000);
   open();
@@ -144,6 +188,14 @@ try {
   say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
   check(old.length === 1, "um RodaLeve aberto");
+
+  await until("o botão do Modo Monstro responder", 60, () => click("Ligar Modo Monstro"));
+  await until("o Modo Monstro ligar", 60, async () => (await text()).includes("Voltar tudo ao que era"));
+  const refused = await inWindow(
+    `[...document.querySelectorAll("[role=alert]")].map((one) => one.innerText).join(" | ")`,
+  );
+  check(!refused, `o Modo Monstro ligou neste Windows${refused && `, mas: ${refused}`}`);
+  check(startsWithWindows().includes("--vigia"), "ele abre com o Windows");
   await until("o botão responder", 30, () => click("Atualizar agora"));
 
   await until("a versão nova ficar no lugar da velha", 120, () => installed() === newVersion);
@@ -168,13 +220,14 @@ try {
   say(`exame deste Windows: ${exam}`);
 
   execFileSync(program, ["--desfaz"]);
-  say("ok: desfazer terminou sem erro");
+  check(powerPlan() === plan, "desfazer devolveu o plano de energia de antes");
+  check(!startsWithWindows(), "e tirou o RodaLeve da inicialização");
   shell("Stop-Process -Name RodaLeve -Force -ErrorAction SilentlyContinue");
   await sleep(2000);
   execFileSync(join(local, "RodaLeve", "uninstall.exe"), ["/S"]);
   // O desinstalador continua em uma cópia dele mesmo.
   await until("o programa sair do PC", 60, () => !existsSync(program));
-  check(!startsWithWindows(), "nada mais abre com o Windows");
+  say("ok: desinstalou");
 } catch (error) {
   const read = (path) => (existsSync(path) ? readFileSync(path, "utf8").slice(-1500) : "(não existe)");
   const seen = shell(
