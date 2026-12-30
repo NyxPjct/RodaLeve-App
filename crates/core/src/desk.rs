@@ -122,7 +122,9 @@ mod real {
     use windows::{
         Wdk::System::Threading::{NtQueryInformationProcess, ProcessIoPriority},
         Win32::{
-            Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, NTSTATUS, RECT},
+            Foundation::{
+                CloseHandle, FILETIME, HANDLE, HWND, LPARAM, NTSTATUS, RECT, WAIT_OBJECT_0,
+            },
             Graphics::Gdi::{
                 GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
             },
@@ -464,11 +466,60 @@ mod real {
         Ok(owners)
     }
 
+    /// Já fechou, mesmo que outro programa ainda guarde o número dele.
+    fn has_closed(id: u32) -> bool {
+        open(id, PROCESS_SYNCHRONIZE).is_ok_and(|program| {
+            // SAFETY: o programa foi aberto com permissão para isto; zero só pergunta.
+            unsafe { WaitForSingleObject(program.0, 0) == WAIT_OBJECT_0 }
+        })
+    }
+
     pub(crate) fn wait_for(id: u32) {
         if let Ok(program) = open(id, PROCESS_SYNCHRONIZE) {
             // SAFETY: o programa foi aberto com permissão para esperar por ele.
             unsafe { WaitForSingleObject(program.0, INFINITE) };
         }
+    }
+
+    fn let_go(held: &Held) -> io::Result<()> {
+        let rights = if held.how == How::Freeze {
+            PROCESS_SUSPEND_RESUME
+        } else {
+            PROCESS_SET_INFORMATION
+        };
+        // Não abre nem para olhar: já fechou.
+        let Ok(now) = open(held.id, PROCESS_ACCESS_RIGHTS(0)).and_then(|now| now.times()) else {
+            return Ok(());
+        };
+        if now.0 != held.started {
+            return Ok(());
+        }
+        let handle = same(held.id, held.started, rights)?;
+        if held.how == How::Freeze {
+            // SAFETY: o programa foi aberto com permissão para isto.
+            return Ok(unsafe { NtResumeProcess(handle.0) }.ok()?);
+        }
+        // Sem saber como era, devolve a decisão ao Windows.
+        handle.set_eco(held.before.eco.unwrap_or_default());
+        if held.how == How::Slow {
+            if let Some(cores) = &held.before.cores {
+                handle.set_cores(cores);
+            }
+            if let Some(memory) = held.before.memory {
+                handle.set_memory(memory);
+            }
+            if let Some(disk) = held.before.disk {
+                handle.set_disk(disk);
+            }
+            if let Some(gpu) = held.before.gpu {
+                handle.set_gpu(gpu);
+            }
+        }
+        if let Some(priority) = held.before.priority {
+            // SAFETY: o programa foi aberto com permissão para isto.
+            unsafe { SetPriorityClass(handle.0, PROCESS_CREATION_FLAGS(priority)) }?;
+        }
+        Ok(())
     }
 
     impl Desk for Windows {
@@ -609,45 +660,8 @@ mod real {
         }
 
         fn free(&self, held: &Held) -> io::Result<()> {
-            let rights = if held.how == How::Freeze {
-                PROCESS_SUSPEND_RESUME
-            } else {
-                PROCESS_SET_INFORMATION
-            };
-            // Não abre nem para olhar: já fechou.
-            let Ok(now) = open(held.id, PROCESS_ACCESS_RIGHTS(0)).and_then(|now| now.times())
-            else {
-                return Ok(());
-            };
-            if now.0 != held.started {
-                return Ok(());
-            }
-            let handle = same(held.id, held.started, rights)?;
-            if held.how == How::Freeze {
-                // SAFETY: o programa foi aberto com permissão para isto.
-                return Ok(unsafe { NtResumeProcess(handle.0) }.ok()?);
-            }
-            // Sem saber como era, devolve a decisão ao Windows.
-            handle.set_eco(held.before.eco.unwrap_or_default());
-            if held.how == How::Slow {
-                if let Some(cores) = &held.before.cores {
-                    handle.set_cores(cores);
-                }
-                if let Some(memory) = held.before.memory {
-                    handle.set_memory(memory);
-                }
-                if let Some(disk) = held.before.disk {
-                    handle.set_disk(disk);
-                }
-                if let Some(gpu) = held.before.gpu {
-                    handle.set_gpu(gpu);
-                }
-            }
-            if let Some(priority) = held.before.priority {
-                // SAFETY: o programa foi aberto com permissão para isto.
-                unsafe { SetPriorityClass(handle.0, PROCESS_CREATION_FLAGS(priority)) }?;
-            }
-            Ok(())
+            // O Windows recusa mudar um programa que fechou no meio do jogo.
+            let_go(held).or_else(|error| has_closed(held.id).then_some(()).ok_or(error))
         }
 
         fn cores(&self) -> Cores {

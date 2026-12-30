@@ -169,7 +169,15 @@ fn slows_and_freezes_a_real_program_and_lets_it_go() {
 
     counter.child.kill().unwrap();
     counter.child.wait().unwrap();
-    desk.free(&frozen).unwrap();
+    // Fechou, mas ainda guardamos o número dele, como o navegador faz com as partes dele.
+    for how in [How::Freeze, How::Slow, How::Boost] {
+        let closed = Held {
+            how,
+            ..frozen.clone()
+        };
+        desk.free(&closed)
+            .unwrap_or_else(|error| panic!("{how:?}: {error}"));
+    }
     println!("{:?}", desk.front());
 }
 
