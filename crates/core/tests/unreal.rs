@@ -1,6 +1,7 @@
 //! Modo leve em jogos feitos na Unreal, achados sozinhos.
 
 use rodaleve_core::{
+    aim::Tune,
     games::{Folders, GameId, Level, discover},
     light::{Light, LightError},
 };
@@ -105,8 +106,14 @@ fn automatic_resolution_is_left_alone() {
     let path = home.game("Pal", "Windows", &text);
     let game = GameId::Unreal("Pal".into());
     home.light().apply(&game, Level::Lightest, None).unwrap();
-    let now = fs::read_to_string(path).unwrap();
+    let now = fs::read_to_string(&path).unwrap();
     assert!(now.contains("sg.ResolutionQuality=0\r\n"), "{now}");
+    // Metade nunca é mais do que o automático escolhe.
+    home.light().apply(&game, Level::Supernova, None).unwrap();
+    let now = fs::read_to_string(&path).unwrap();
+    assert!(now.contains("sg.ResolutionQuality=50\r\n"), "{now}");
+    home.light().undo(&game).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }
 
 #[test]
@@ -136,4 +143,62 @@ fn the_name_travels_as_text_and_cannot_leave_the_folder() {
     ] {
         assert!(read(bad).is_err(), "{bad}");
     }
+}
+
+/// O nível Supernova desenha um quarto dos pontos da tela.
+#[test]
+fn supernova_goes_below_the_lightest() {
+    let home = home();
+    let path = home.game("Pal", "Windows", SETTINGS);
+    let game = GameId::Unreal("Pal".into());
+    let light = home.light();
+    light.apply(&game, Level::Lightest, Some(8)).unwrap();
+    assert_eq!(light.pixels(&game).unwrap(), Some(45));
+    light.apply(&game, Level::Supernova, Some(8)).unwrap();
+    assert_eq!(light.pixels(&game).unwrap(), Some(25));
+    light.undo(&game).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), SETTINGS);
+}
+
+#[test]
+fn the_cap_uses_the_games_own_limit_and_goes_back() {
+    let home = home();
+    let text = SETTINGS.replace("FrameRateLimit=60", "FrameRateLimit=0");
+    let path = home.game("Pal", "Windows", &text);
+    let game = GameId::Unreal("Pal".into());
+    let light = home.light();
+    assert!(light.can_cap(&game).unwrap());
+    let tune = Tune {
+        level: Level::Light,
+        cap: Some(75),
+    };
+    light.apply(&game, tune, Some(8)).unwrap();
+    let now = fs::read_to_string(&path).unwrap();
+    assert!(now.contains("FrameRateLimit=75.000000"), "{now}");
+    assert_eq!(light.tune(&game).unwrap(), Some(tune));
+    // O jogo grava do jeito dele, e continua valendo.
+    fs::write(&path, now.replace("75.000000", "75.0")).unwrap();
+    assert!(light.holds(&game).unwrap());
+    light.undo(&game).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+#[test]
+fn a_game_without_its_own_limit_is_not_given_one() {
+    let home = home();
+    let text = SETTINGS.replace("FrameRateLimit=60.000000\r\n", "");
+    let path = home.game("Pal", "Windows", &text);
+    let game = GameId::Unreal("Pal".into());
+    let light = home.light();
+    assert!(!light.can_cap(&game).unwrap());
+    let tune = Tune {
+        level: Level::Light,
+        cap: Some(60),
+    };
+    light.apply(&game, tune, None).unwrap();
+    assert!(
+        !fs::read_to_string(&path)
+            .unwrap()
+            .contains("FrameRateLimit")
+    );
 }

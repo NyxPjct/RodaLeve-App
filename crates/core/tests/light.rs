@@ -531,3 +531,63 @@ fn undo_restores_items_even_if_the_game_adjusted_them() {
     pc.light.undo(&GameId::FiveM).unwrap();
     assert_eq!(fs::read(&file).unwrap(), GTA);
 }
+
+/// No Hogwarts Legacy, o nível Supernova corta distância, sombra e detalhe no motor do jogo.
+#[test]
+fn supernova_cuts_deeper_in_hogwarts() {
+    let pc = pc();
+    let (user, engine) = pc.hogwarts();
+    let before = fs::read(&user).unwrap();
+    let value = |key: &str| ini(&engine, "SystemSettings", key).unwrap();
+    pc.light
+        .apply(&GameId::Hogwarts, Level::Lightest, Some(8))
+        .unwrap();
+    assert_eq!(value("r.ViewDistanceScale"), "0.6");
+    pc.light
+        .apply(&GameId::Hogwarts, Level::Supernova, Some(8))
+        .unwrap();
+    assert_eq!(value("r.ViewDistanceScale"), "0.4");
+    assert_eq!(value("grass.DensityScale"), "0");
+    assert_eq!(value("r.StaticMeshLODDistanceScale"), "3");
+    assert_eq!(
+        ini(&user, "/Script/Phoenix.PhoenixGameSettings", "UpscaleMode").unwrap(),
+        "AMD_FSR2_Performance"
+    );
+    pc.light.undo(&GameId::Hogwarts).unwrap();
+    assert_eq!(fs::read(&user).unwrap(), before);
+}
+
+/// No GTA V e no FiveM, "O mais leve" já é o fundo: pedir mais dá o mesmo resultado.
+#[test]
+fn gta_has_nothing_below_the_lightest() {
+    let (one, two) = (pc(), pc());
+    let (a, b) = (one.fivem(), two.fivem());
+    one.light
+        .apply(&GameId::FiveM, Level::Lightest, None)
+        .unwrap();
+    two.light
+        .apply(&GameId::FiveM, Level::Supernova, None)
+        .unwrap();
+    assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
+    assert!(!one.light.can_cap(&GameId::FiveM).unwrap());
+}
+
+/// Um registro da versão 0.4 não tem o limite de quadros.
+#[test]
+fn records_from_the_previous_version_still_work() {
+    let pc = pc();
+    let file = pc.fivem();
+    let before = fs::read(&file).unwrap();
+    pc.light.apply(&GameId::FiveM, Level::Light, None).unwrap();
+    let record = pc.dir.path().join("dados/modo-leve-fivem.json");
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("cap").is_some());
+    fs::write(&record, old.to_string()).unwrap();
+    assert!(pc.light.holds(&GameId::FiveM).unwrap());
+    assert_eq!(
+        pc.light.tune(&GameId::FiveM).unwrap(),
+        Some(Level::Light.into())
+    );
+    pc.light.undo(&GameId::FiveM).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), before);
+}

@@ -1,6 +1,7 @@
 //! Instala o modo leve em um jogo e desfaz.
 
 use crate::{
+    aim::Tune,
     edit::{self, Format, Text},
     games::{Folders, GameId, Level, SettingsFile},
 };
@@ -42,7 +43,8 @@ type Result<T> = std::result::Result<T, LightError>;
 /// O que foi feito em um jogo. Fica em um só arquivo, gravado antes de mexer no jogo.
 #[derive(Serialize, Deserialize)]
 struct Record {
-    level: Level,
+    #[serde(flatten)]
+    tune: Tune,
     /// Na ordem de [`GameId::files`]. Sem caminhos, porque a pasta pode mudar de lugar.
     files: Vec<FileRecord>,
 }
@@ -121,6 +123,38 @@ pub(crate) fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
     }
 }
 
+/// Grava um arquivo do próprio RodaLeve. `None` apaga.
+pub(crate) fn save<T: Serialize>(path: &Path, value: Option<&T>) -> Result<()> {
+    let file = |error: std::io::Error| LightError::File {
+        path: path.to_owned(),
+        error,
+    };
+    let bytes = value
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|error| file(error.into()))?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(file)?;
+    }
+    put(path, bytes.as_deref())
+}
+
+/// Um arquivo estragado do próprio RodaLeve não pode impedir o resto: começa de novo.
+pub(crate) fn load<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
+    let read = read(path).and_then(|bytes| {
+        bytes.map_or(Ok(T::default()), |bytes| {
+            serde_json::from_slice(&bytes).map_err(|error| LightError::File {
+                path: path.to_owned(),
+                error: error.into(),
+            })
+        })
+    });
+    read.unwrap_or_else(|error| {
+        tracing::warn!("{error}");
+        T::default()
+    })
+}
+
 fn check_writable(path: &Path) -> Result<()> {
     match fs::metadata(path) {
         Ok(data) if data.permissions().readonly() => Err(LightError::ReadOnly(path.to_owned())),
@@ -157,6 +191,19 @@ impl FileRecord {
         let emptied = self.original.is_none() && text.text.trim().is_empty();
         (!emptied).then(|| text.to_bytes())
     }
+}
+
+/// Como os arquivos do jogo ficariam, sem gravar nada.
+struct Draft {
+    files: Vec<SettingsFile>,
+    /// O que está no disco agora.
+    before: Vec<Option<Vec<u8>>>,
+    /// Como era antes do modo leve.
+    originals: Vec<Option<Vec<u8>>>,
+    texts: Vec<Text>,
+    items: Vec<Vec<Item>>,
+    /// O registro que já existia, para o caso de a troca parar no meio.
+    known: Option<Record>,
 }
 
 /// Uma troca de nível já registrada, mas ainda não gravada no jogo.
@@ -213,16 +260,31 @@ impl Light {
     }
 
     pub fn level(&self, game: &GameId) -> Result<Option<Level>> {
-        Ok(self.record(game)?.map(|record| record.level))
+        Ok(self.tune(game)?.map(|tune| tune.level))
+    }
+
+    /// O nível e o limite de quadros que o modo leve deixou neste jogo.
+    pub fn tune(&self, game: &GameId) -> Result<Option<Tune>> {
+        Ok(self.record(game)?.map(|record| record.tune))
+    }
+
+    fn texts(&self, game: &GameId) -> Result<Vec<String>> {
+        game.files(&self.folders)
+            .iter()
+            .map(|file| Ok(Text::from_bytes(&read(&file.path)?.unwrap_or_default()).text))
+            .collect()
+    }
+
+    /// O jogo tem um limite de quadros próprio, que dá para usar?
+    pub fn can_cap(&self, game: &GameId) -> Result<bool> {
+        let texts = self.texts(game)?;
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        Ok(game.cap_sections(&texts).next().is_some())
     }
 
     /// Quantos por cento dos pontos da tela o jogo desenha, se não for todos.
     pub fn pixels(&self, game: &GameId) -> Result<Option<u32>> {
-        let texts = game
-            .files(&self.folders)
-            .iter()
-            .map(|file| Ok(Text::from_bytes(&read(&file.path)?.unwrap_or_default()).text))
-            .collect::<Result<Vec<_>>>()?;
+        let texts = self.texts(game)?;
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         Ok(game.pixels(&texts))
     }
@@ -252,17 +314,27 @@ impl Light {
         Ok(true)
     }
 
-    /// Calcula a troca e guarda tudo o que é preciso para desfazer, sem tocar no jogo.
-    fn prepare(&self, game: &GameId, level: Level, vram_gb: Option<u32>) -> Result<Prepared> {
+    /// Este ajuste deixaria o jogo diferente de como está?
+    pub fn would_change(
+        &self,
+        game: &GameId,
+        tune: impl Into<Tune>,
+        vram_gb: Option<u32>,
+    ) -> Result<bool> {
+        let draft = self.draft(game, tune.into(), vram_gb)?;
+        Ok(draft
+            .texts
+            .iter()
+            .zip(&draft.before)
+            .any(|(text, now)| text.to_bytes() != now.as_deref().unwrap_or_default()))
+    }
+
+    fn draft(&self, game: &GameId, tune: Tune, vram_gb: Option<u32>) -> Result<Draft> {
         let files = game.files(&self.folders);
         if !self.is_found(game) {
             return Err(LightError::NeverOpened);
         }
-        for file in &files {
-            check_writable(&file.path)?;
-        }
         let known = self.record(game)?;
-        let previous = read(&self.record_path(game))?;
         let before = files
             .iter()
             .map(|file| read(&file.path))
@@ -283,7 +355,7 @@ impl Light {
             .map(|bytes| Text::from_bytes(bytes.as_deref().unwrap_or_default()))
             .collect();
         let current: Vec<&str> = texts.iter().map(|text| text.text.as_str()).collect();
-        let tweaks = game.tweaks(level, vram_gb, &current);
+        let tweaks = game.tweaks(tune, vram_gb, &current);
         let mut items: Vec<Vec<Item>> = files.iter().map(|_| Vec::new()).collect();
         for tweak in tweaks {
             let file = &files[tweak.file];
@@ -308,6 +380,30 @@ impl Light {
                 old,
             });
         }
+        Ok(Draft {
+            files,
+            before,
+            originals,
+            texts,
+            items,
+            known,
+        })
+    }
+
+    /// Calcula a troca e guarda tudo o que é preciso para desfazer, sem tocar no jogo.
+    fn prepare(&self, game: &GameId, tune: Tune, vram_gb: Option<u32>) -> Result<Prepared> {
+        let Draft {
+            files,
+            before,
+            originals,
+            texts,
+            items,
+            known,
+        } = self.draft(game, tune, vram_gb)?;
+        for file in &files {
+            check_writable(&file.path)?;
+        }
+        let previous = read(&self.record_path(game))?;
         // Se nem o arquivo do próprio jogo mudou, ele já é leve ou não foi reconhecido.
         if files
             .iter()
@@ -330,7 +426,7 @@ impl Light {
             .unwrap_or_default()
             .into_iter();
         let record = Record {
-            level,
+            tune,
             files: originals
                 .into_iter()
                 .zip(texts)
@@ -354,8 +450,8 @@ impl Light {
         })
     }
 
-    pub fn apply(&self, game: &GameId, level: Level, vram_gb: Option<u32>) -> Result<()> {
-        let mut prepared = self.prepare(game, level, vram_gb)?;
+    pub fn apply(&self, game: &GameId, tune: impl Into<Tune>, vram_gb: Option<u32>) -> Result<()> {
+        let mut prepared = self.prepare(game, tune.into(), vram_gb)?;
         for (index, (settings, file)) in prepared
             .files
             .iter()
@@ -455,7 +551,7 @@ mod tests {
                 };
                 let light = Light::new(folders, dir.path().join("dados"));
                 light.apply(&GameId::FiveM, first, None).unwrap();
-                light.prepare(&GameId::FiveM, second, None).unwrap();
+                light.prepare(&GameId::FiveM, second.into(), None).unwrap();
 
                 let mut expected = String::from_utf8(GTA.to_vec()).unwrap();
                 if touched {

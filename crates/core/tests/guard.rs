@@ -393,6 +393,39 @@ fn a_browser_that_opened_the_game_is_still_held() {
     assert_eq!(home.pressed(), HOLDING);
 }
 
+/// A loja que abriu o jogo também pode esperar. Ela fica mais lenta, mas nunca para: o jogo
+/// ainda pode perguntar algo a ela.
+#[test]
+fn the_store_that_opened_the_game_waits_too() {
+    let home = home();
+    let store = program(
+        70,
+        1,
+        r"C:\Program Files (x86)\Epic Games\Launcher\EpicGamesLauncher.exe",
+    );
+    let helper = Program {
+        windowed: false,
+        ..program(
+            71,
+            70,
+            r"C:\Program Files (x86)\Epic Games\Launcher\EpicWebHelper.exe",
+        )
+    };
+    home.set(|state| {
+        state.programs = vec![
+            store,
+            helper,
+            program(GAME, 70, r"C:\Program Files\Epic Games\Jogo\Jogo.exe"),
+        ];
+    });
+    home.front(GAME);
+    home.ticks(1);
+    assert_eq!(
+        home.pressed(),
+        [(70, How::Slow), (71, How::Slow), (GAME, How::Boost)]
+    );
+}
+
 #[test]
 fn any_game_from_a_store_or_in_full_screen_is_recognized() {
     let home = home();

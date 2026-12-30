@@ -3,10 +3,24 @@ import { listen } from "@tauri-apps/api/event";
 
 /** `fivem`, `gta-v`, `hogwarts` ou `unreal:` e o nome da pasta do jogo. */
 export type GameId = string;
-export type Level = "light" | "lighter" | "lightest";
+export type Level = "light" | "lighter" | "lightest" | "supernova";
 export type Rating = "good" | "fair" | "poor" | "unlikely" | "unknown";
 /** `worst` é a média do 1% de quadros mais lentos. */
-export type Fps = { average: number; worst: number; limit?: "gpu" | "cpu" | "cap" | null };
+export type Fps = { average: number; worst: number; limit?: Limit | null };
+
+export type Limit = "gpu" | "cpu" | "cap";
+/** O que a Supernova decidiu depois da última medição. */
+export type Step =
+  | { what: "reached" }
+  | { what: "next"; level: Level; cap: number | null }
+  | { what: "capped" }
+  | { what: "floor"; limit: Limit | null };
+export type Aim = {
+  goal: number;
+  step: Step | null;
+  /** `waiting`: entra quando o jogo fechar. `applied`: entrou, e falta medir de novo. */
+  status: "idle" | "waiting" | "applied" | "failed";
+};
 
 export type Game = {
   id: GameId;
@@ -15,6 +29,11 @@ export type Game = {
   open: boolean;
   verdict: { rating: Rating; reasons: string[]; level: Level } | null;
   level: Level | null;
+  /** Limite de quadros que o modo leve deixou no jogo. */
+  cap: number | null;
+  /** O último nível que ainda muda algo neste jogo. */
+  floor: Level;
+  aim: Aim;
   holds: boolean;
   /** Quantos por cento dos pontos da tela o jogo desenha; o resto é ampliado. */
   pixels: number | null;
@@ -67,7 +86,7 @@ export type Guard = {
 };
 
 /** Uma medição ou mudança em andamento em um jogo, e o que deu errado na última. */
-export type Job = { what: "install" | "undo" | "measure" | null; error: string };
+export type Job = { what: "install" | "undo" | "measure" | "goal" | null; error: string };
 
 /** Uma versão mais nova do RodaLeve, com o que mudou nela. */
 export type News = { version: string; notes: string };
@@ -92,6 +111,8 @@ export const openLink = (link: Link) => invoke<void>("open_link", { link });
 export const view = () => invoke<View>("view");
 export const install = (game: GameId, level: Level) => invoke<View>("install", { game, level });
 export const undo = (game: GameId) => invoke<View>("undo", { game });
+export const setGoal = (game: GameId, goal: number) => invoke<View>("set_goal", { game, goal });
+export const skip = (game: GameId) => invoke<View>("skip", { game });
 export const measure = (game: GameId) => invoke<View>("measure", { game });
 export const openUpscaler = () => invoke<void>("open_upscaler");
 export const onProgress = (then: (progress: Progress) => void) =>
@@ -103,7 +124,14 @@ export const levels: { id: Level; name: string; about: string }[] = [
   {
     id: "lightest",
     name: "O mais leve",
-    about: "Abaixo do mínimo do menu do jogo. Fica feio, mas é o que mais alivia.",
+    about: "Abaixo do mínimo do menu do jogo. Fica feio, mas alivia muito.",
+  },
+  {
+    id: "supernova",
+    name: "Supernova",
+    about: "Corta tudo o que sobrou. A imagem fica bem feia, e é o mais rápido que dá.",
   },
 ];
+/** Os níveis que mudam algo neste jogo. */
+export const levelsOf = (game: Game) => levels.slice(0, levels.findIndex((level) => level.id === game.floor) + 1);
 export const levelName = (id: Level) => levels.find((level) => level.id === id)!.name;

@@ -1,6 +1,9 @@
 //! Os jogos conhecidos, onde guardam as configurações e o que cada nível muda.
 
-use crate::edit::{self, Format};
+use crate::{
+    aim::Tune,
+    edit::{self, Format},
+};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
@@ -116,6 +119,12 @@ pub enum Level {
     Lighter,
     /// Abaixo do mínimo do menu do jogo.
     Lightest,
+    /// O fundo do poço, só nos jogos em que ainda há o que cortar.
+    Supernova,
+}
+
+impl Level {
+    pub const ALL: [Self; 4] = [Self::Light, Self::Lighter, Self::Lightest, Self::Supernova];
 }
 
 /// Pastas do usuário no Windows.
@@ -140,6 +149,10 @@ pub(crate) enum Rule {
     Set,
     /// Usa este valor só se ele for menor que o atual.
     AtMost,
+    /// Usa este valor só se ele for maior que o atual.
+    AtLeast,
+    /// Porcentagem da imagem na Unreal. Zero é o automático, que nunca desce de metade.
+    AtMostOrAuto,
     /// Escala de imagem do GTA: só muda se a imagem ficar menor.
     SmallerScale,
     /// Ampliador do Hogwarts Legacy: só muda se a imagem interna ficar menor.
@@ -201,6 +214,14 @@ impl Tweak {
                 (Some(now), Some(new)) => new < now,
                 _ => true,
             },
+            Rule::AtMostOrAuto => match (number(current), number(&self.value)) {
+                (Some(now), Some(new)) => new < now || now == 0.0,
+                _ => true,
+            },
+            Rule::AtLeast => match (number(current), number(&self.value)) {
+                (Some(now), Some(new)) => new > now,
+                _ => true,
+            },
             Rule::SmallerScale => gta_scale(&self.value) < gta_scale(current),
             Rule::SmallerUpscale => upscale(&self.value) < upscale(current),
         };
@@ -228,6 +249,15 @@ impl GameId {
                 .map_or(folder.as_str(), |(_, name)| *name),
         }
         .to_owned()
+    }
+
+    /// O último nível que ainda muda algo neste jogo.
+    pub fn floor(&self) -> Level {
+        match self {
+            // "O mais leve" já zera tudo e desenha metade da largura e da altura, o mínimo do jogo.
+            Self::GtaV | Self::FiveM => Level::Lightest,
+            Self::Hogwarts | Self::Unreal(_) => Level::Supernova,
+        }
     }
 
     /// Programas do jogo. Enquanto um deles está aberto, nada é alterado.
@@ -290,13 +320,48 @@ impl GameId {
     }
 
     /// O que muda neste nível. `texts` são os textos atuais, na ordem de [`Self::files`].
-    pub(crate) fn tweaks(&self, level: Level, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
-        match self {
+    pub(crate) fn tweaks(&self, tune: Tune, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
+        let level = tune.level;
+        let mut tweaks = match self {
             Self::GtaV | Self::FiveM => gta_tweaks(level, texts[0]),
             Self::Hogwarts => hogwarts_tweaks(level, vram_gb, texts[0]),
             Self::Unreal(_) => unreal_tweaks(level, vram_gb, texts[0]),
+        };
+        if let Some(cap) = tune.cap {
+            tweaks.extend(self.cap_sections(texts).map(|section| Tweak {
+                file: 0,
+                section: section.to_owned(),
+                key: CAP,
+                value: format!("{cap}.000000"),
+                rule: Rule::Set,
+            }));
         }
+        tweaks
     }
+
+    /// As seções em que o jogo guarda o próprio limite de quadros. O GTA V não tem um.
+    pub(crate) fn cap_sections<'a>(&self, texts: &[&'a str]) -> impl Iterator<Item = &'a str> {
+        let text = match self {
+            Self::GtaV | Self::FiveM => "",
+            Self::Hogwarts | Self::Unreal(_) => texts.first().copied().unwrap_or_default(),
+        };
+        sections_with(text, CAP)
+    }
+}
+
+/// O limite de quadros dos jogos da Unreal.
+const CAP: &str = "FrameRateLimit";
+
+/// As seções de um `.ini` que têm este item.
+fn sections_with<'a>(text: &'a str, key: &str) -> impl Iterator<Item = &'a str> {
+    let mut section = "";
+    text.lines().map(str::trim).filter_map(move |line| {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        }
+        let (item, _) = line.split_once('=')?;
+        (item.trim() == key && !section.is_empty()).then_some(section)
+    })
 }
 
 impl GameId {
@@ -324,8 +389,9 @@ impl GameId {
     }
 }
 
+/// O valor deste nível. O nível Supernova começa de "O mais leve" e só muda o que ainda dá.
 fn pick(level: Level, values: [&str; 3]) -> String {
-    values[level as usize].to_owned()
+    values[(level as usize).min(2)].to_owned()
 }
 
 fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
@@ -388,7 +454,7 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
     ] {
         tweaks.push(tweak("graphics", key, ["false"; 3], Rule::Set));
     }
-    if level == Level::Lightest {
+    if level >= Level::Lightest {
         for key in [
             "Shadow_ParticleShadows",
             "Lighting_FogVolumes",
@@ -504,6 +570,30 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak>
             ("foliage.DensityScale", "0.4"),
             ("grass.DensityScale", "0.3"),
         ]),
+        Level::Supernova => engine.extend([
+            ("r.SSR.Quality", "0"),
+            ("r.Shadow.MaxCSMResolution", "256"),
+            ("r.Shadow.DistanceScale", "0.3"),
+            ("r.ViewDistanceScale", "0.4"),
+            ("foliage.DensityScale", "0"),
+            ("grass.DensityScale", "0"),
+            ("r.AmbientOcclusionLevels", "0"),
+            ("r.BloomQuality", "0"),
+            ("r.LensFlareQuality", "0"),
+            ("r.CapsuleShadows", "0"),
+            ("r.ContactShadows", "0"),
+            ("r.DistanceFieldAO", "0"),
+        ]),
+    }
+    if level == Level::Supernova {
+        // Troca os objetos pela versão simples deles mais perto da câmera.
+        for (key, value) in [
+            ("r.StaticMeshLODDistanceScale", "3"),
+            ("r.SkeletalMeshLODBias", "1"),
+        ] {
+            let value = value.to_owned();
+            tweaks.push(tweak(ENGINE, "SystemSettings", key, value, Rule::AtLeast));
+        }
     }
     for (key, value) in engine {
         tweaks.push(tweak(
@@ -536,49 +626,50 @@ fn unreal_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
     } else {
         ["1", "0", "0"]
     };
-    let mut tweaks: Vec<Tweak> = [
-        ("sg.TextureQuality", textures),
-        // Porcentagem da imagem desenhada antes de esticar para a tela.
-        ("sg.ResolutionQuality", ["100", "85", "67"]),
-    ]
-    .into_iter()
-    .chain(
-        [
-            "sg.ViewDistanceQuality",
-            "sg.AntiAliasingQuality",
-            "sg.ShadowQuality",
-            "sg.GlobalIlluminationQuality",
-            "sg.ReflectionQuality",
-            "sg.PostProcessQuality",
-            "sg.EffectsQuality",
-            "sg.FoliageQuality",
-            "sg.ShadingQuality",
-            "sg.LandscapeQuality",
-        ]
-        .map(|key| (key, ["1", "0", "0"])),
-    )
-    .map(|(key, values)| Tweak {
+    let mut tweaks: Vec<Tweak> = [("sg.TextureQuality", textures)]
+        .into_iter()
+        .chain(
+            [
+                "sg.ViewDistanceQuality",
+                "sg.AntiAliasingQuality",
+                "sg.ShadowQuality",
+                "sg.GlobalIlluminationQuality",
+                "sg.ReflectionQuality",
+                "sg.PostProcessQuality",
+                "sg.EffectsQuality",
+                "sg.FoliageQuality",
+                "sg.ShadingQuality",
+                "sg.LandscapeQuality",
+            ]
+            .map(|key| (key, ["1", "0", "0"])),
+        )
+        .map(|(key, values)| Tweak {
+            file: 0,
+            section: "ScalabilityGroups".to_owned(),
+            key,
+            value: pick(level, values),
+            rule: Rule::AtMost,
+        })
+        .collect();
+    // Porcentagem da imagem desenhada antes de esticar para a tela.
+    let (percent, rule) = match level {
+        Level::Supernova => ("50".to_owned(), Rule::AtMostOrAuto),
+        _ => (pick(level, ["100", "85", "67"]), Rule::AtMost),
+    };
+    tweaks.push(Tweak {
         file: 0,
         section: "ScalabilityGroups".to_owned(),
-        key,
-        value: pick(level, values),
-        rule: Rule::AtMost,
-    })
-    .collect();
+        key: "sg.ResolutionQuality",
+        value: percent,
+        rule,
+    });
     // Cada jogo guarda a sincronização com a tela em uma seção com o nome dele.
-    let mut section = "";
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            section = name;
-        } else if line.starts_with("bUseVSync=") {
-            tweaks.push(Tweak {
-                file: 0,
-                section: section.to_owned(),
-                key: "bUseVSync",
-                value: "False".to_owned(),
-                rule: Rule::Set,
-            });
-        }
-    }
+    tweaks.extend(sections_with(text, "bUseVSync").map(|section| Tweak {
+        file: 0,
+        section: section.to_owned(),
+        key: "bUseVSync",
+        value: "False".to_owned(),
+        rule: Rule::Set,
+    }));
     tweaks
 }

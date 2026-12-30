@@ -5,7 +5,7 @@ use crate::{
     cores::Cores,
     desk::{self, Desk, Front, Held, How, Program},
     games::GameId,
-    light::{self, LightError},
+    light::{LightError, load, save},
     process::matches,
 };
 use serde::{Deserialize, Serialize};
@@ -318,8 +318,9 @@ fn family(game: &Program, programs: &[Program]) -> HashSet<u32> {
     };
     let mut root = game;
     while let Some(parent) = find(root.parent, root) {
-        // Um navegador pode ter aberto o jogo por um link, mas não faz parte dele.
-        if untouchable(parent) || any(BROWSERS, &parent.name) || any(NEEDED, &parent.name) {
+        // Um navegador ou uma loja pode ter aberto o jogo, mas não faz parte dele.
+        let apart = [BROWSERS, CAN_WAIT, NEEDED];
+        if untouchable(parent) || apart.iter().any(|names| any(names, &parent.name)) {
             break;
         }
         root = parent;
@@ -398,37 +399,6 @@ fn known(name: &str) -> Option<GameId> {
     GameId::KNOWN
         .into_iter()
         .find(|game| game.measured().iter().any(|pattern| matches(pattern, name)))
-}
-
-/// `None` apaga.
-fn save<T: Serialize>(path: &Path, value: Option<&T>) -> Result<()> {
-    let file = |error: std::io::Error| LightError::File {
-        path: path.to_owned(),
-        error,
-    };
-    let bytes = value
-        .map(serde_json::to_vec)
-        .transpose()
-        .map_err(|error| file(error.into()))?;
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(file)?;
-    }
-    light::put(path, bytes.as_deref())
-}
-
-fn load<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
-    let read = light::read(path).and_then(|bytes| {
-        bytes.map_or(Ok(T::default()), |bytes| {
-            serde_json::from_slice(&bytes).map_err(|error| LightError::File {
-                path: path.to_owned(),
-                error: error.into(),
-            })
-        })
-    });
-    read.unwrap_or_else(|error| {
-        tracing::warn!("{error}");
-        T::default()
-    })
 }
 
 /// Abre o RodaLeve só para [`rescue`], com o número do outro e a pasta dos registros.

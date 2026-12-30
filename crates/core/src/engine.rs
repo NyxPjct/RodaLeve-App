@@ -1,6 +1,7 @@
 //! Junta tudo o que a tela precisa.
 
 use crate::{
+    aim::{self, Aim, GOALS, Status, Step, Tune},
     desk::{self, Desk},
     exam::{self, Part, Stick},
     facts,
@@ -8,7 +9,7 @@ use crate::{
     games::{self, Folders, GameId, Level},
     guard::{Guard, Tick},
     hardware::Pc,
-    light::{Light, LightError},
+    light::{self, Light, LightError},
     monster::{Monster, MonsterError, MonsterView, Tuning},
     process::{self, Process},
     system::{System, Windows},
@@ -16,10 +17,13 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     io,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
 };
+
+const AIMS: &str = "metas.json";
 
 /// Itens do Modo Monstro que não são ajustes do Windows.
 pub const GUARD: &str = "vigia";
@@ -32,6 +36,8 @@ pub enum EngineError {
     Open(GameId),
     #[error("Abra o {}, entre no jogo ou no servidor e volte aqui para medir.", .0.name())]
     NotOpen(GameId),
+    #[error("Escolha uma meta entre {} e {} quadros por segundo.", GOALS.start(), GOALS.end())]
+    OddGoal,
     #[error(transparent)]
     Light(#[from] LightError),
     #[error(transparent)]
@@ -63,6 +69,12 @@ pub struct GameView {
     pub open: bool,
     pub verdict: Option<Verdict>,
     pub level: Option<Level>,
+    /// Limite de quadros que o modo leve deixou no jogo.
+    pub cap: Option<u32>,
+    /// O último nível que ainda muda algo neste jogo.
+    pub floor: Level,
+    /// A meta de quadros e o que falta para chegar nela.
+    pub aim: Aim,
     /// `false`: o jogo trocou parte do que o modo leve tinha mudado.
     pub holds: bool,
     /// Quantos por cento dos pontos da tela o jogo desenha com o modo leve; o resto é ampliado.
@@ -87,12 +99,12 @@ pub struct Exam {
     pub slots: Vec<Option<Stick>>,
 }
 
-/// Um jogo aberto, pronto para medir, e o nível em uso nele.
+/// Um jogo aberto, pronto para medir, e o que o modo leve deixou nele.
 #[derive(Debug, Clone)]
 pub struct Target {
     pub game: GameId,
     pub programs: Vec<String>,
-    pub level: Option<Level>,
+    pub tune: Option<Tune>,
 }
 
 pub struct Engine {
@@ -105,6 +117,7 @@ pub struct Engine {
     data: PathBuf,
     pc: Option<Pc>,
     measures: PathBuf,
+    aims: Mutex<HashMap<GameId, Aim>>,
     find: FindProcesses,
 }
 
@@ -115,6 +128,7 @@ impl Engine {
             .ok();
         Self {
             measures: data.join("medidas.json"),
+            aims: Mutex::new(light::load(&data.join(AIMS))),
             light: Light::new(folders.clone(), data.clone()),
             folders,
             monster: Monster::new(Box::new(Windows), data.clone()),
@@ -181,16 +195,20 @@ impl Engine {
             .map(|id| {
                 let state = self
                     .light
-                    .level(&id)
-                    .and_then(|level| Ok((level, self.light.holds(&id)?)));
+                    .tune(&id)
+                    .and_then(|tune| Ok((tune, self.light.holds(&id)?)));
                 let problem = state.as_ref().err().map(ToString::to_string);
-                let (level, holds) = state.unwrap_or_default();
+                let (tune, holds) = state.unwrap_or_default();
+                let level = tune.map(|tune| tune.level);
                 Ok(GameView {
                     name: id.name(),
                     found: self.light.is_found(&id),
                     open: self.is_open(&id)?,
                     verdict: self.pc.as_ref().map(|pc| judge(&id, pc)),
                     level,
+                    cap: tune.and_then(|tune| tune.cap),
+                    floor: id.floor(),
+                    aim: self.aim(&id),
                     holds,
                     pixels: level.and_then(|_| self.light.pixels(&id).unwrap_or_default()),
                     problem,
@@ -218,22 +236,142 @@ impl Engine {
         }
     }
 
+    /// O nível que a pessoa escolheu. Um limite de quadros que já estava continua.
     pub fn install(&self, game: &GameId, level: Level) -> Result<()> {
         let _busy = self.change();
-        self.install_now(game, level)?;
+        let cap = self.light.tune(game)?.and_then(|tune| tune.cap);
+        self.install_now(game, Tune { level, cap })?;
+        self.set_aim(game, Aim::forget)?;
         Ok(self.guard.remember_light(game, true)?)
     }
 
-    fn install_now(&self, game: &GameId, level: Level) -> Result<()> {
+    fn vram_gb(&self) -> Option<u32> {
+        self.pc.as_ref().and_then(Pc::vram_gb)
+    }
+
+    fn install_now(&self, game: &GameId, tune: impl Into<Tune>) -> Result<()> {
         self.check_closed(game)?;
-        Ok(self
-            .light
-            .apply(game, level, self.pc.as_ref().and_then(Pc::vram_gb))?)
+        Ok(self.light.apply(game, tune, self.vram_gb())?)
+    }
+
+    fn aims(&self) -> MutexGuard<'_, HashMap<GameId, Aim>> {
+        self.aims.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn aim(&self, game: &GameId) -> Aim {
+        self.aims().get(game).cloned().unwrap_or_default()
+    }
+
+    fn set_aim(&self, game: &GameId, change: impl FnOnce(&mut Aim)) -> Result<()> {
+        let mut aims = self.aims();
+        let aim = aims.entry(game.clone()).or_default();
+        let before = aim.clone();
+        change(aim);
+        if *aim != before {
+            light::save(&self.data.join(AIMS), Some(&*aims))?;
+        }
+        Ok(())
+    }
+
+    /// Decide o próximo ajuste pela última medição que ainda vale.
+    fn decide(&self, game: &GameId) -> Result<()> {
+        let tune = self.light.tune(game)?;
+        let measures = self.log().get(game);
+        let fps = match tune {
+            None => measures.without,
+            Some(tune) => measures.with.filter(|_| measures.level == Some(tune.level)),
+        };
+        let Some(fps) = fps else {
+            return self.set_aim(game, Aim::forget);
+        };
+        let can_cap = self.light.can_cap(game)?;
+        let goal = self.aim(game).goal;
+        let mut now = tune;
+        let step = loop {
+            let step = aim::next(game, now, can_cap, fps, goal);
+            match step {
+                // Um nível que não muda nada neste jogo não merece outra medição.
+                Step::Next(next)
+                    if !self
+                        .light
+                        .would_change(game, next, self.vram_gb())
+                        .unwrap_or(true) =>
+                {
+                    now = Some(next);
+                }
+                _ => break step,
+            }
+        };
+        self.set_aim(game, |aim| {
+            aim.step = Some(step);
+            // Sem o modo leve, a medição é só o ponto de partida: nada entra sem a pessoa pedir.
+            aim.status = if tune.is_some() && matches!(step, Step::Next(_)) {
+                Status::Waiting
+            } else {
+                Status::Idle
+            };
+        })
+    }
+
+    pub fn set_goal(&self, game: &GameId, goal: u32) -> Result<()> {
+        if !GOALS.contains(&goal) {
+            return Err(EngineError::OddGoal);
+        }
+        let _busy = self.change();
+        self.set_aim(game, |aim| aim.goal = goal)?;
+        self.decide(game)
+    }
+
+    /// A pessoa não quer o ajuste que estava esperando o jogo fechar.
+    pub fn skip(&self, game: &GameId) -> Result<()> {
+        let _busy = self.change();
+        self.set_aim(game, Aim::forget)
+    }
+
+    /// Algum jogo tem um ajuste esperando ele fechar?
+    pub fn is_waiting(&self) -> bool {
+        self.aims()
+            .values()
+            .any(|aim| aim.status == Status::Waiting)
+    }
+
+    /// Coloca os ajustes que esperavam o jogo fechar. Devolve se mudou algo.
+    pub fn settle(&self) -> bool {
+        let games: Vec<GameId> = self.aims().keys().cloned().collect();
+        let mut changed = false;
+        for game in games {
+            let _busy = self.change();
+            // Relê, porque a pessoa pode ter mudado de ideia enquanto isso.
+            let aim = self.aim(&game);
+            let (Some(Step::Next(tune)), Status::Waiting) = (aim.step, aim.status) else {
+                continue;
+            };
+            let (step, status) = match self.install_now(&game, tune) {
+                Ok(()) => (Step::Next(tune), Status::Applied),
+                Err(EngineError::Open(_)) => continue,
+                Err(EngineError::Light(LightError::NothingToChange)) => {
+                    (Step::Floor { limit: None }, Status::Idle)
+                }
+                Err(error) => {
+                    tracing::warn!("{}: {error}", game.name());
+                    (Step::Next(tune), Status::Failed)
+                }
+            };
+            changed = true;
+            if let Err(error) = self.set_aim(&game, |aim| {
+                aim.step = Some(step);
+                aim.status = status;
+            }) {
+                tracing::warn!("{}: {error}", game.name());
+            }
+        }
+        changed
     }
 
     pub fn undo(&self, game: &GameId) -> Result<()> {
         let _busy = self.change();
         self.undo_now(game)?;
+        self.set_aim(game, Aim::forget)?;
         // Foi a pessoa que tirou, então o vigia não coloca de volta.
         Ok(self.guard.remember_light(game, false)?)
     }
@@ -243,7 +381,11 @@ impl Engine {
         Ok(self.light.undo(game)?)
     }
 
+    /// O que a medição indicou. Sem ela, a estimativa pelas peças.
     fn best_level(&self, game: &GameId) -> Level {
+        if let Some(Step::Next(tune)) = self.aim(game).step {
+            return tune.level;
+        }
         self.pc
             .as_ref()
             .map_or(Level::Lighter, |pc| judge(game, pc).level)
@@ -288,16 +430,13 @@ impl Engine {
                 continue;
             }
             let _busy = self.change();
-            let level = match self.light.level(&game) {
-                Ok(Some(level)) if self.light.holds(&game).unwrap_or(true) => {
-                    tracing::trace!("{level:?} continua valendo");
-                    continue;
-                }
-                Ok(level) => level.unwrap_or_else(|| self.best_level(&game)),
+            let tune = match self.light.tune(&game) {
+                Ok(Some(_)) if self.light.holds(&game).unwrap_or(true) => continue,
+                Ok(tune) => tune.unwrap_or_else(|| self.best_level(&game).into()),
                 // Registro estragado: a página do jogo explica.
                 Err(_) => continue,
             };
-            match self.install_now(&game, level) {
+            match self.install_now(&game, tune) {
                 Ok(()) => {
                     self.guard.note_light(&game);
                     changed = true;
@@ -322,14 +461,16 @@ impl Engine {
         Ok(Target {
             game: game.clone(),
             programs,
-            level: self.light.level(game)?,
+            tune: self.light.tune(game)?,
         })
     }
 
     pub fn record(&self, target: &Target, fps: Fps) -> Result<()> {
         let mut log = self.log();
-        log.add(target.game.clone(), target.level, fps);
-        Ok(log.save(&self.measures)?)
+        log.add(target.game.clone(), target.tune.map(|tune| tune.level), fps);
+        log.save(&self.measures)?;
+        let _busy = self.change();
+        self.decide(&target.game)
     }
 
     /// Demora cerca de três segundos. `None`: não deu para analisar este PC.
@@ -436,7 +577,10 @@ impl Engine {
         .collect();
         problems.dedup();
         for game in self.games().iter().filter(|game| self.has_light(game)) {
-            if let Err(error) = self.undo_now(game) {
+            if let Err(error) = self
+                .undo_now(game)
+                .and_then(|()| self.set_aim(game, Aim::forget))
+            {
                 problems.push(format!("{}: {error}", game.name()));
             }
         }

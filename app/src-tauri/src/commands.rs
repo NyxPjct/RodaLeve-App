@@ -128,6 +128,34 @@ pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
         .await
 }
 
+/// Quantos quadros por segundo a pessoa quer neste jogo.
+#[tauri::command]
+pub async fn set_goal(state: State<'_, App>, game: GameId, goal: u32) -> Reply<View> {
+    let _busy = state.changing.lock().await;
+    state
+        .run(move |engine| {
+            engine
+                .set_goal(&game, goal)
+                .and_then(|()| engine.view())
+                .map_err(message)
+        })
+        .await
+}
+
+/// Deixa o jogo como está, sem o ajuste que esperava ele fechar.
+#[tauri::command]
+pub async fn skip(state: State<'_, App>, game: GameId) -> Reply<View> {
+    let _busy = state.changing.lock().await;
+    state
+        .run(move |engine| {
+            engine
+                .skip(&game)
+                .and_then(|()| engine.view())
+                .map_err(message)
+        })
+        .await
+}
+
 /// Situação depois de ligar ou desligar o Modo Monstro.
 #[derive(Serialize)]
 pub struct Changed {

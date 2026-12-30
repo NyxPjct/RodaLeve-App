@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { install, levelName, levels, measure, undo, type Game, type GameId, type Job, type Level, type View } from "./api";
+  import { install, levelName, levelsOf, undo, type Game, type GameId, type Job, type Level, type View } from "./api";
   import type { SvelteMap } from "svelte/reactivity";
+  import Goal from "./Goal.svelte";
   import Second from "./Second.svelte";
 
   let { game, jobs, onview }: { game: Game; jobs: SvelteMap<GameId, Job>; onview: (view: View) => void } = $props();
@@ -9,7 +10,9 @@
   let busy = $derived(jobs.get(game.id)?.what ?? null);
   let error = $derived(jobs.get(game.id)?.error ?? "");
 
-  let recommended = $derived(game.verdict?.level ?? "lighter");
+  /** O nível que a medição sem o modo leve indicou. Vale mais que a estimativa pelas peças. */
+  let measured = $derived(!game.level && game.aim.step?.what === "next" ? game.aim.step.level : null);
+  let recommended = $derived(measured ?? game.verdict?.level ?? "lighter");
   let level = $derived(chosen ?? game.level ?? recommended);
 
   const ratings = {
@@ -26,13 +29,6 @@
     hogwarts:
       "O ArcaneMP abre este mesmo jogo, então deve valer nos servidores dele também. Isso ainda não foi testado.",
   };
-
-  const limits = {
-    gpu: "A placa de vídeo está no limite. Um nível mais leve ajuda.",
-    cpu: "O processador está no limite. Gráfico mais leve quase não ajuda: feche programas e prefira servidores menos cheios.",
-    cap: "Algo limita o FPS, e não é falta de força. Veja a sincronização vertical e o limite de FPS no menu do jogo.",
-  };
-  let limit = $derived((game.level ? game.measures.with : game.measures.without)?.limit);
 
   async function run(what: Job["what"], action: () => Promise<View>) {
     const { id } = game;
@@ -70,8 +66,14 @@
     {#if game.level}As configurações originais continuam guardadas.{/if}
   </p>
 {:else}
+  <Goal {game} {busy} {run} />
+
   <section aria-labelledby="mode">
-    <h3 id="mode">{game.level ? `Modo leve instalado: ${levelName(game.level)}` : "Modo leve"}</h3>
+    <h3 id="mode">
+      {game.level ? `Modo leve instalado: ${levelName(game.level)}` : "Modo leve"}{game.cap
+        ? `, com limite de ${game.cap} quadros`
+        : ""}
+    </h3>
     {#if game.level && !game.holds}
       <p class="notice">
         O jogo trocou parte das configurações. Isso acontece quando você mexe nos gráficos pelo menu dele.
@@ -79,8 +81,8 @@
     {/if}
     <fieldset disabled={busy !== null}>
       <legend class="weak">Escolha quanto quer aliviar</legend>
-      <div class="levels">
-        {#each levels as option (option.id)}
+      <div class="levels" style:--colunas={levelsOf(game).length}>
+        {#each levelsOf(game) as option (option.id)}
           <label class={{ on: level === option.id }}>
             <input
               type="radio"
@@ -91,7 +93,11 @@
             />
             <span class="name">{option.name}</span>
             <span>{option.about}</span>
-            {#if option.id === game.verdict?.level}<span class="tip">Indicado para o seu PC</span>{/if}
+            {#if measured}
+              {#if option.id === measured}<span class="tip">Indicado pela medição</span>{/if}
+            {:else if option.id === game.verdict?.level}
+              <span class="tip">Indicado para o seu PC</span>
+            {/if}
           </label>
         {/each}
       </div>
@@ -138,26 +144,19 @@
         {:else}Mesma quantidade de quadros por segundo{/if}
       </p>
     {/if}
-    {#if limit}<p>{limits[limit]}</p>{/if}
-    <div class="actions">
-      <button disabled={busy !== null} onclick={() => run("measure", () => measure(game.id))}>
-        {busy === "measure" ? "Medindo…" : "Medir agora"}
-      </button>
-      {#if busy === "measure"}
-        <p role="status">
-          Quando o Windows pedir permissão, responda Sim e volte para o jogo em até 15 segundos.
-          Fique nele por mais 30.
-        </p>
+    {#if game.cap && game.measures.without && game.measures.with}
+      <p>
+        O jogo para em {game.cap} de propósito, para os quadros saírem no mesmo ritmo. Nas travadas, foi de
+        {Math.round(game.measures.without.worst)} para {Math.round(game.measures.with.worst)}.
+      </p>
+    {/if}
+    <p class="weak">
+      {#if game.level && !game.measures.without}
+        Para comparar com antes, desfaça e meça também sem o modo leve.
       {:else}
-        <p class="weak">
-          {#if game.level && !game.measures.without}
-            Meça com o jogo aberto. Para comparar com antes, desfaça e meça também sem o modo leve.
-          {:else}
-            Meça com o jogo aberto, {game.level ? "" : "antes de instalar, "}sempre no mesmo lugar do mapa.
-          {/if}
-        </p>
+        Meça {game.level ? "" : "antes de instalar e depois, "}sempre no mesmo lugar do mapa.
       {/if}
-    </div>
+    </p>
   </section>
 {/if}
 
@@ -183,7 +182,7 @@
   }
   .levels {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(var(--colunas), 1fr);
     border: 2px solid var(--mata);
     border-radius: 0.75rem;
     overflow: hidden;

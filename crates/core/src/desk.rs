@@ -131,7 +131,7 @@ mod real {
                 ProcessStatus::{
                     K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
                 },
-                SystemInformation::GetTickCount64,
+                SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX},
                 Threading::{
                     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
                     GetProcessInformation, GetProcessTimes, HIGH_PRIORITY_CLASS,
@@ -162,6 +162,30 @@ mod real {
     /// Prioridades de disco e de placa que o Windows usa para trabalho de fundo.
     const DISK_VERY_LOW: u32 = 0;
     const GPU_BELOW_NORMAL: i32 = 1;
+
+    /// Com a memória ocupada até aqui, o jogo já vai fazer o Windows procurar espaço.
+    const CROWDED_PERCENT: u32 = 75;
+
+    /// Quanto da memória está em uso, de 0 a 100. Zero quando o Windows não informa.
+    fn memory_used() -> u32 {
+        let mut memory = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `dwLength` é o tamanho da estrutura.
+        match unsafe { GlobalMemoryStatusEx(&mut memory) } {
+            Ok(()) => memory.dwMemoryLoad,
+            Err(_) => 0,
+        }
+    }
+
+    /// Tira da memória o que o programa não está usando. O Windows devolve quando ele precisar.
+    /// Agora, com o jogo começando, a procura por espaço não vira uma travada no meio dele.
+    fn squeeze(id: u32, started: u64) -> io::Result<()> {
+        let handle = same(id, started, PROCESS_SET_QUOTA)?;
+        // SAFETY: o programa foi aberto com permissão para isto.
+        Ok(unsafe { K32EmptyWorkingSet(handle.0) }.ok()?)
+    }
 
     struct Handle(HANDLE);
 
@@ -577,6 +601,10 @@ mod real {
             if held.before.cores.is_some() && split().shared > 0 {
                 handle.set_cores(split().ids());
             }
+            if memory_used() >= CROWDED_PERCENT {
+                // Alguns programas recusam, e aí só esperam a vez deles.
+                let _ = squeeze(held.id, held.started);
+            }
             Ok(())
         }
 
@@ -624,6 +652,43 @@ mod real {
 
         fn cores(&self) -> Cores {
             split().clone()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Desk, Windows, memory_used, squeeze};
+        use std::{hint::black_box, time::Instant};
+
+        #[test]
+        fn takes_back_the_memory_nobody_is_using() {
+            assert!((1..=100).contains(&memory_used()));
+            let me = || {
+                let programs = Windows.programs().unwrap();
+                let mine = std::process::id();
+                programs.into_iter().find(|p| p.id == mine).unwrap()
+            };
+            let mut space = vec![1_u8; 200 * 1024 * 1024];
+            black_box(&mut space);
+            let before = me();
+            squeeze(before.id, before.started).unwrap();
+            let after = me();
+            println!("{} MB antes, {} MB depois", before.ram_mb, after.ram_mb);
+            assert!(after.ram_mb <= before.ram_mb);
+            // O que estava guardado continua lá.
+            assert!(space.iter().step_by(4096).all(|byte| *byte == 1));
+            assert!(squeeze(before.id, before.started + 1).is_err());
+        }
+
+        /// O vigia olha todos os programas a cada 5 segundos durante o jogo, então tem que ser leve.
+        #[test]
+        fn looking_at_every_program_is_cheap() {
+            Windows.programs().unwrap();
+            let start = Instant::now();
+            let count = Windows.programs().unwrap().len();
+            let took = start.elapsed();
+            println!("{count} programas em {took:?}");
+            assert!(took.as_millis() < 500, "{count} programas em {took:?}");
         }
     }
 }

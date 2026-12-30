@@ -1,8 +1,9 @@
 use rodaleve_core::{
+    aim::{Status, Step, Tune},
     cores::Cores,
     desk::{Before, Desk, Front, Held, Program},
     engine::{Engine, EngineError},
-    fps::Fps,
+    fps::{Fps, Limit},
     games::{Folders, GameId, Level},
     hardware::{Gpu, Pc},
     process::{Process, matches},
@@ -142,7 +143,7 @@ fn measures_only_the_game_window_and_remembers_the_level() {
     home.open.lock().unwrap().push("FiveM_b3258_GTAProcess.exe");
     let target = home.engine.to_measure(&GameId::FiveM).unwrap();
     assert_eq!(target.programs, ["FiveM_b3258_GTAProcess.exe"]);
-    assert_eq!(target.level, None);
+    assert_eq!(target.tune, None);
     home.engine
         .record(
             &target,
@@ -536,4 +537,194 @@ fn one_gpu_leaves_nothing_to_choose() {
     engine.turn_on(&["vigia".into()], &[]).unwrap();
     assert!(engine.watch().opened.is_some());
     assert!(windows.0.lock().unwrap().is_empty());
+}
+
+const HOGWARTS: &str = "[/Script/Phoenix.PhoenixGameSettings]\r\nUpscaleMode=AMD_FSR2_Quality\r\nFrameRateLimit=0.000000\r\nbUseVSync=True\r\n\r\n[ScalabilityGroups]\r\nsg.ShadowQuality=3\r\n";
+
+impl Home {
+    fn hogwarts(&self) -> std::path::PathBuf {
+        let folder = self
+            .dir
+            .path()
+            .join("Local/Hogwarts Legacy/Saved/Config/WindowsNoEditor");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("GameUserSettings.ini");
+        fs::write(&path, HOGWARTS).unwrap();
+        path
+    }
+    /// Abre o jogo, mede e deixa aberto.
+    fn measure(&self, id: &GameId, program: &'static str, average: f64, limit: Limit) {
+        self.open.lock().unwrap().push(program);
+        let target = self.engine.to_measure(id).unwrap();
+        let fps = Fps {
+            average,
+            worst: average * 0.8,
+            limit: Some(limit),
+        };
+        self.engine.record(&target, fps).unwrap();
+    }
+    fn close_games(&self) {
+        self.open.lock().unwrap().clear();
+    }
+}
+
+/// O ciclo inteiro: mede, a Supernova escolhe, o ajuste entra quando o jogo fecha, até a meta.
+#[test]
+fn supernova_walks_to_the_goal() {
+    let home = home();
+    let file = home.hogwarts();
+    let (id, exe) = (GameId::Hogwarts, "HogwartsLegacy.exe");
+    let now = || game(&home, &id);
+    home.engine.install(&id, Level::Lighter).unwrap();
+    assert_eq!(now().aim.goal, 60, "a meta de costume");
+    assert!(!home.engine.is_waiting());
+
+    home.measure(&id, exe, 45.0, Limit::Gpu);
+    let next = Step::Next(Level::Lightest.into());
+    assert_eq!(
+        (now().aim.step, now().aim.status),
+        (Some(next), Status::Waiting)
+    );
+    assert!(home.engine.is_waiting());
+    let before = fs::read(&file).unwrap();
+    assert!(!home.engine.settle(), "com o jogo aberto, não mexe");
+    assert_eq!(fs::read(&file).unwrap(), before);
+
+    home.close_games();
+    assert!(home.engine.settle());
+    assert_eq!(now().level, Some(Level::Lightest));
+    assert_eq!(now().aim.status, Status::Applied);
+    assert!(!home.engine.is_waiting());
+    assert!(!home.engine.settle());
+
+    // Agora sobra: trava na meta, no próprio limite do jogo.
+    home.measure(&id, exe, 80.0, Limit::Gpu);
+    home.close_games();
+    assert!(home.engine.settle());
+    assert_eq!(now().cap, Some(60));
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("FrameRateLimit=60.000000")
+    );
+    home.measure(&id, exe, 60.0, Limit::Cap);
+    assert_eq!(
+        (now().aim.step, now().aim.status),
+        (Some(Step::Reached), Status::Idle)
+    );
+
+    // O jogo trocou os ajustes: o que volta é o conjunto todo, com o limite.
+    home.close_games();
+    home.engine
+        .turn_on(&["vigia".into(), "leve-sozinho".into()], &[])
+        .unwrap();
+    fs::write(&file, HOGWARTS).unwrap();
+    assert!(home.engine.keep_light());
+    assert_eq!((now().level, now().cap), (Some(Level::Lightest), Some(60)));
+
+    home.engine.undo(&id).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), HOGWARTS);
+    assert_eq!((now().aim.step, now().aim.goal), (None, 60));
+}
+
+/// A medição de antes do modo leve só indica por onde começar.
+#[test]
+fn measuring_without_light_mode_changes_nothing() {
+    let home = home();
+    let id = GameId::FiveM;
+    home.measure(&id, "FiveM_GTAProcess.exe", 30.0, Limit::Cpu);
+    home.close_games();
+    assert!(!home.engine.settle());
+    let now = game(&home, &id);
+    assert_eq!(now.level, None);
+    assert_eq!(
+        (now.aim.step, now.aim.status),
+        (Some(Step::Next(Level::Lightest.into())), Status::Idle)
+    );
+    // Ligar o Modo Monstro usa o que foi medido, e não a estimativa.
+    home.engine.turn_on(&[], std::slice::from_ref(&id)).unwrap();
+    assert_eq!(game(&home, &id).level, Some(Level::Lightest));
+}
+
+#[test]
+fn a_new_goal_is_judged_by_the_last_measure() {
+    let home = home();
+    home.hogwarts();
+    let (id, exe) = (GameId::Hogwarts, "HogwartsLegacy.exe");
+    home.engine.install(&id, Level::Light).unwrap();
+    home.measure(&id, exe, 62.0, Limit::Gpu);
+    assert_eq!(game(&home, &id).aim.step, Some(Step::Reached));
+    home.engine.set_goal(&id, 90).unwrap();
+    let aim = game(&home, &id).aim;
+    assert_eq!(aim.goal, 90);
+    assert_eq!(aim.step, Some(Step::Next(Level::Lighter.into())));
+    assert_eq!(aim.status, Status::Waiting);
+    for odd in [0, 5, 100_000] {
+        assert!(home.engine.set_goal(&id, odd).is_err());
+    }
+}
+
+/// A pessoa pode recusar, e o que ela escolhe na lista vale mais que a sugestão.
+#[test]
+fn the_person_has_the_last_word() {
+    let home = home();
+    home.hogwarts();
+    let (id, exe) = (GameId::Hogwarts, "HogwartsLegacy.exe");
+    home.engine.install(&id, Level::Light).unwrap();
+    home.measure(&id, exe, 50.0, Limit::Gpu);
+    home.engine.skip(&id).unwrap();
+    home.close_games();
+    assert!(!home.engine.settle());
+    assert_eq!(game(&home, &id).level, Some(Level::Light));
+
+    home.measure(&id, exe, 50.0, Limit::Gpu);
+    home.close_games();
+    home.engine.install(&id, Level::Lightest).unwrap();
+    assert!(!home.engine.settle());
+    assert_eq!(game(&home, &id).level, Some(Level::Lightest));
+}
+
+/// A escolha continua valendo se o RodaLeve fechar antes do jogo.
+#[test]
+fn what_was_waiting_survives_a_restart() {
+    let home = home();
+    home.hogwarts();
+    let (id, exe) = (GameId::Hogwarts, "HogwartsLegacy.exe");
+    home.engine.install(&id, Level::Light).unwrap();
+    home.engine.set_goal(&id, 75).unwrap();
+    home.measure(&id, exe, 60.0, Limit::Gpu);
+    let dir = home.dir.path();
+    let folders = Folders {
+        documents: dir.join("Documentos"),
+        roaming: dir.join("Roaming"),
+        local: dir.join("Local"),
+    };
+    let again = Engine::new(folders, dir.join("dados"), Err(io::Error::other("falhou")))
+        .with_processes(|_| Ok(Vec::new()));
+    assert!(again.is_waiting());
+    assert!(again.settle());
+    let view = again.view().unwrap();
+    let now = view.games.iter().find(|game| game.id == id).unwrap();
+    assert_eq!((now.level, now.aim.goal), (Some(Level::Lighter), 75));
+}
+
+/// Um nível que não muda nada neste jogo é pulado, para não pedir medição à toa.
+#[test]
+fn levels_that_change_nothing_are_skipped() {
+    let home = home();
+    let folder = home.dir.path().join("Local/Pal/Saved/Config/Windows");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("GameUserSettings.ini"),
+        "[ScalabilityGroups]\r\nsg.ShadowQuality=3\r\nsg.ResolutionQuality=60\r\n",
+    )
+    .unwrap();
+    let id = GameId::Unreal("Pal".into());
+    home.engine.install(&id, Level::Lighter).unwrap();
+    // A imagem já era menor do que "O mais leve" deixaria, então ele não muda nada.
+    home.measure(&id, "Pal-Win64-Shipping.exe", 55.0, Limit::Gpu);
+    assert_eq!(
+        game(&home, &id).aim.step,
+        Some(Step::Next(Tune::from(Level::Supernova)))
+    );
 }

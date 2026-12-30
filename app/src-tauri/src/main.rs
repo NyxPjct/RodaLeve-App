@@ -30,6 +30,9 @@ const CHECK_LIGHT: u32 = 30;
 /// Depois que um jogo fecha, ele ainda grava os ajustes por um instante.
 const AFTER_CLOSING: u32 = 4;
 
+/// De quantos em quantos segundos vê se fechou o jogo que tem um ajuste esperando.
+const CHECK_WAITING: u32 = 3;
+
 /// Volta tudo ao que era e sai. O desinstalador usa.
 const UNDO: &str = "--desfaz";
 
@@ -109,6 +112,7 @@ fn add_tray(app: &tauri::App) -> tauri::Result<()> {
 fn watch(app: AppHandle, engine: Arc<Engine>) {
     thread::spawn(move || {
         let mut light_in = AFTER_CLOSING;
+        let mut second = 0_u32;
         loop {
             thread::sleep(Duration::from_secs(1));
             let round = catch_unwind(AssertUnwindSafe(|| {
@@ -119,6 +123,10 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
                     light_in.saturating_sub(1)
                 };
                 let mut changed = tick.changed;
+                second = second.wrapping_add(1);
+                if second.is_multiple_of(CHECK_WAITING) && engine.is_waiting() {
+                    changed |= engine.settle();
+                }
                 if light_in == 0 {
                     light_in = CHECK_LIGHT;
                     changed |= engine.keep_light();
@@ -204,6 +212,8 @@ fn main() {
             commands::view,
             commands::install,
             commands::undo,
+            commands::set_goal,
+            commands::skip,
             commands::measure,
             commands::exam,
             commands::monster,

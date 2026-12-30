@@ -1,4 +1,5 @@
 //! Lógica do RodaLeve, sem interface.
+pub mod aim;
 pub mod cores;
 pub mod desk;
 pub mod download;
