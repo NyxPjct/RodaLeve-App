@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "rodaleve-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rodaleve-core",
  "serde",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "rodaleve-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "reqwest",
  "rustls",
