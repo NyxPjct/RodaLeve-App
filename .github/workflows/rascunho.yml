@@ -1,0 +1,25 @@
+name: Rascunho
+on:
+  push:
+    branches: [teste/atualizacao]
+permissions:
+  contents: read
+jobs:
+  medida:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test -p rodaleve-core --test windows a_heavy_game -- --exact a_heavy_game_does_not_starve_the_devices --nocapture
+      - if: always()
+        shell: pwsh
+        run: |
+          foreach ($p in '381b4222-f694-41f0-9685-ff5bb260df2e','8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') {
+            "PLANO $p"
+            powercfg /query $p 2a737441-1930-4402-8d77-b2bebba308a3 | Select-String 'Setting Index|GUID Alias|Power Setting'
+            powercfg /query $p 501a4d13-42af-4429-9fd1-a8218c268e20 | Select-String 'Setting Index|Power Setting'
+            powercfg /query $p 54533251-82be-4824-96c1-47b60b740d00 PROCTHROTTLEMIN | Select-String 'Setting Index|Power Setting'
+          }
+          "EVENTOS"
+          wevtutil qe System /c:3 /rd:true /f:xml "/q:*[System[(Level=1 or Level=2)]]"
+          "GRUPOS"; whoami /groups | Select-String 'Event Log|Administrators'

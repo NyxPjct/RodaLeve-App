@@ -225,3 +225,60 @@ fn a_frozen_program_does_not_outlive_us() {
     assert_ne!(counter.now(), stopped);
     assert!(!record.exists());
 }
+
+/// Não é um teste sozinho: um jogo pesado, que usa o processador inteiro.
+#[test]
+fn burns_every_core() {
+    if std::env::var_os("RODALEVE_JOGO").is_none() {
+        return;
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let threads = std::thread::available_parallelism().unwrap().get();
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| while std::time::Instant::now() < end {});
+        }
+    });
+}
+
+/// O maior atraso de um programa comum que acorda a cada 5 ms, como o de um controle ou fone USB.
+fn worst_delay() -> std::time::Duration {
+    let nap = std::time::Duration::from_millis(5);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut worst = std::time::Duration::ZERO;
+    while std::time::Instant::now() < end {
+        let start = std::time::Instant::now();
+        std::thread::sleep(nap);
+        worst = worst.max(start.elapsed().saturating_sub(nap));
+    }
+    worst
+}
+
+/// Os programas dos aparelhos rodam na prioridade normal. Sem processador por segundos, o aparelho cai.
+#[test]
+fn a_heavy_game_does_not_starve_the_devices() {
+    let measure = |boost: bool| {
+        let mut game = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "burns_every_core"])
+            .env("RODALEVE_JOGO", "1")
+            .spawn()
+            .unwrap();
+        wait();
+        let id = game.id();
+        let programs = desk::Windows.programs().unwrap();
+        let program = programs.into_iter().find(|p| p.id == id).unwrap();
+        if boost {
+            desk::Windows.press(&hold(&program, How::Boost)).unwrap();
+        }
+        let worst = worst_delay();
+        let _ = game.kill();
+        let _ = game.wait();
+        worst
+    };
+    let (alone, helped) = (measure(false), measure(true));
+    println!("ATRASO sem o RodaLeve: {alone:?}; com o RodaLeve: {helped:?}");
+    assert!(
+        helped < alone * 2 + std::time::Duration::from_millis(200),
+        "sem o RodaLeve {alone:?}, com ele {helped:?}"
+    );
+}
