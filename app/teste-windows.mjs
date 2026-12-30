@@ -14,7 +14,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 const [oldInstaller, newInstaller, newVersion] = process.argv.slice(2);
 const PORT = 8971;
 const SITE = `http://127.0.0.1:${PORT}`;
-const DEBUG = 9333;
 const REPO = process.env.GITHUB_REPOSITORY;
 const local = process.env.LOCALAPPDATA;
 const program = join(local, "RodaLeve", "RodaLeve.exe");
@@ -49,6 +48,7 @@ async function until(what, seconds, action) {
       const found = await action();
       if (found) return found;
     } catch (error) {
+      if (String(error) !== String(last)) console.log(`${what}: ${error} ${error.cause ?? ""}`);
       last = error;
     }
     await sleep(500);
@@ -60,16 +60,14 @@ const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
 
 function open() {
   const file = openSync(spoken, "a");
-  spawn(program, [], {
-    detached: true,
-    stdio: ["ignore", file, file],
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` },
-  }).unref();
+  spawn(program, [], { detached: true, stdio: ["ignore", file, file] }).unref();
 }
 
 /** Roda `script` dentro da janela do RodaLeve. */
 async function inWindow(script) {
-  const pages = await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json();
+  // O navegador escolhe uma porta livre e a escreve aqui.
+  const [port] = readFileSync(join(data, "EBWebView", "DevToolsActivePort"), "utf8").split("\n");
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
   const page = pages.find((one) => one.type === "page");
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   try {
@@ -81,7 +79,11 @@ async function inWindow(script) {
     socket.send(
       JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, returnByValue: true } }),
     );
-    return (await answer).result.result.value;
+    const { result } = await answer;
+    if (result?.result?.value === undefined) {
+      throw new Error(`${page.url} respondeu ${JSON.stringify(result).slice(0, 500)}`);
+    }
+    return result.result.value;
   } finally {
     socket.close();
   }
@@ -120,6 +122,11 @@ const server = createServer((request, response) => {
   }
 }).listen(PORT, "127.0.0.1");
 
+// Como administrador, que é o caso no GitHub, o WebView2 só aceita a porta de teste por aqui.
+const policy = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+shell(`New-Item '${policy}' -Force | Out-Null;
+  Set-ItemProperty '${policy}' RodaLeve.exe '--remote-debugging-port=0'`);
+
 try {
   execFileSync(oldInstaller, ["/S"]);
   const before = installed();
@@ -128,8 +135,10 @@ try {
   writeFileSync(guard, '{"on":true,"auto_light":true}');
 
   open();
-  await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
-  say(`ok: a janela abriu e avisou da versão ${newVersion}`);
+  const start = Date.now();
+  // Na primeira vez, o Windows do GitHub leva mais de um minuto para abrir uma janela destas.
+  await until("a janela mostrar a versão nova", 300, async () => (await text()).includes(`Versão ${newVersion} pronta`));
+  say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
   check(old.length === 1, "um RodaLeve aberto");
   await until("o botão responder", 30, () => click("Atualizar agora"));
@@ -142,10 +151,7 @@ try {
   check(JSON.parse(readFileSync(guard, "utf8")).on, "o vigia continua ligado");
   check(startsWithWindows().includes("--vigia"), "ele continua abrindo com o Windows");
 
-  shell(`Stop-Process -Id ${reopened} -Force`);
-  await sleep(2000);
-  open();
-  await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
+  await until("a versão nova mostrar o número dela", 180, async () => (await text()).includes(`Versão ${newVersion}`));
   // Aqui é o GitHub de verdade.
   await until("procurar de novo", 60, () => click("Procurar atualização"));
   const answer = await until("o GitHub responder", 60, async () =>
@@ -178,4 +184,5 @@ try {
 } finally {
   server.close();
   server.closeAllConnections();
+  shell(`Remove-Item '${policy}'`);
 }

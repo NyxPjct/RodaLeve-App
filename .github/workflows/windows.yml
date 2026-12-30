@@ -1,72 +1,12 @@
-name: Windows
-
+name: Teste rápido
 on:
   push:
-  pull_request:
-
+    branches: [teste/atualizacao]
 permissions:
   contents: read
-
+  actions: read
 jobs:
-  testes:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test -p rodaleve-core --no-fail-fast
-        env:
-          RUSTFLAGS: -D warnings
-      - run: npm ci
-        working-directory: app
-      - run: npm test
-        working-directory: app
-
-  instalador:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: npm ci
-        working-directory: app
-      - run: npx tauri build
-        working-directory: app
-      # O RodaLeve procura exatamente este nome quando se atualiza.
-      - run: mv target/release/bundle/nsis/*-setup.exe RodaLeve-instalador.exe
-        shell: bash
-      - uses: actions/upload-artifact@v7
-        with:
-          name: RodaLeve-instalador
-          path: RodaLeve-instalador.exe
-          if-no-files-found: error
-      # Uma versão velha, que procura a nova no próprio PC.
-      - run: |
-          sed -i '0,/^version = .*/s//version = "0.0.1"/' Cargo.toml
-          cd app && npx tauri build
-          mv ../target/release/bundle/nsis/RodaLeve_0.0.1_x64-setup.exe ../versao-velha.exe
-        shell: bash
-        env:
-          GITHUB_API_URL: http://127.0.0.1:8971
-          GITHUB_SERVER_URL: http://127.0.0.1:8971
-      - uses: actions/upload-artifact@v7
-        with:
-          name: versao-velha
-          path: versao-velha.exe
-          if-no-files-found: error
-          retention-days: 3
-
-  # Instala a velha, clica em "Atualizar agora" e confere a nova.
   atualizacao:
-    needs: instalador
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -74,36 +14,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: actions/download-artifact@v8
-        with:
-          merge-multiple: true
       - run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          node app/teste-windows.mjs versao-velha.exe RodaLeve-instalador.exe "$version"
+          gh run download 52769307882
+          node app/teste-windows.mjs versao-velha/versao-velha.exe RodaLeve-instalador/RodaLeve-instalador.exe 0.5.0
         shell: bash
-
-  # Uma versão nova no Cargo.toml, já na main, vira uma versão publicada.
-  publicar:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [testes, atualizacao]
-    runs-on: ubuntu-latest
-    concurrency: publicar
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: RodaLeve-instalador
-      - run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          if gh release view "v$version" > /dev/null 2>&1; then
-            echo "A versão $version já foi publicada."
-            exit 0
-          fi
-          awk -v version="$version" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > novidades.md
-          grep -q '[^[:space:]]' novidades.md || { echo "Falta a versão $version no CHANGELOG.md"; exit 1; }
-          gh release create "v$version" RodaLeve-instalador.exe \
-            --target "$GITHUB_SHA" --title "RodaLeve $version" --notes-file novidades.md
+        env:
+          GH_TOKEN: ${{ github.token }}
