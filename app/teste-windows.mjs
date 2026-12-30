@@ -77,7 +77,11 @@ async function inWindow(script) {
     socket.send(
       JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, returnByValue: true } }),
     );
-    return (await answer).result.result.value;
+    const { result } = await answer;
+    if (result?.result?.value === undefined) {
+      throw new Error(`${page.url} respondeu ${JSON.stringify(result).slice(0, 500)}`);
+    }
+    return result.result.value;
   } finally {
     socket.close();
   }
