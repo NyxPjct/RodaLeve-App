@@ -47,6 +47,7 @@ fn healthy() -> Facts {
         ram_used: Some(35),
         heavy: vec![("chrome".into(), 900)],
         plugged_in: None,
+        events: Some(Vec::new()),
     }
 }
 fn part(pc: &Pc, facts: &Facts, id: &str) -> Part {
@@ -56,7 +57,7 @@ fn part(pc: &Pc, facts: &Facts, id: &str) -> Part {
 #[test]
 fn healthy_pc_has_nothing_to_fix() {
     let parts = examine(&rx580(), &healthy());
-    assert_eq!(parts.len(), 6);
+    assert_eq!(parts.len(), 7);
     for part in parts {
         assert_eq!(part.state, State::Good, "{part:?}");
         assert_eq!(part.advice, None, "{part:?}");

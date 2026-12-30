@@ -3,7 +3,7 @@
 use crate::{
     aim::Tune,
     edit::{self, Format, Text},
-    games::{Folders, GameId, Level, SettingsFile},
+    games::{Folders, GameId, Level, RETIRED, SettingsFile},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -312,6 +312,14 @@ impl Light {
             }
         }
         Ok(true)
+    }
+
+    /// Uma versão antiga mudou neste jogo algo que esta não muda mais.
+    pub fn is_outdated(&self, game: &GameId) -> bool {
+        self.record(game).ok().flatten().is_some_and(|record| {
+            let mut items = record.files.iter().flat_map(|file| &file.current.items);
+            items.any(|item| RETIRED.contains(&item.key.as_str()))
+        })
     }
 
     /// Este ajuste deixaria o jogo diferente de como está?

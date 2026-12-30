@@ -197,6 +197,7 @@ fn main() {
                 }
                 std::process::exit(i32::from(!problems.is_empty()));
             }
+            engine.retire();
             // O instalador desta versão já fez o trabalho dele. Se ainda estiver aberto, fica para a próxima.
             let _ = std::fs::remove_dir_all(data.join(commands::UPDATE));
             app.manage(App::new(Arc::clone(&engine), data));

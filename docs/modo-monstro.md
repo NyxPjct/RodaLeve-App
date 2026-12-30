@@ -6,12 +6,12 @@ Pedido em 2026-12-28: transformar o PC inteiro, e não só um jogo.
 
 1. **Examina peça por peça**: driver de vídeo, memória, disco, tela, processador e programas que mais gastam memória.
    Diz o que está bom, o que dá para melhorar e como.
-2. **Turbina com um botão**: energia no máximo, gravação de jogo em segundo plano desligada, modo de jogo ligado,
+2. **Turbina com um botão**: gravação de jogo em segundo plano desligada, modo de jogo ligado,
    transparência desligada, programas fora da inicialização e modo leve nos jogos encontrados.
    A pessoa vê e escolhe cada item antes.
 3. **Descobre quem segura o FPS**: a medição passa a dizer se é a placa de vídeo, o processador ou um limite de FPS.
 4. **Desfaz** com um botão.
-5. **Vigia os jogos** (0.3): enquanto um jogo está na frente, ele fica com a força do PC.
+5. **Vigia os jogos** (0.3): enquanto um jogo está na frente, os programas que gastam por trás esperam.
 6. **Coloca o modo leve sozinho** (0.3) nos jogos que sabe ajustar.
 
 ## Limites
@@ -32,17 +32,14 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
 
 - **Reconhece o jogo**, nesta ordem: o que a pessoa disse, os nomes conhecidos, os que nunca são jogos, a pasta da loja
   e, por último, tela cheia por 3 segundos.
-- **O jogo** fica acima do normal, e não em prioridade alta ou tempo real, que atrasam som, mouse e rede.
-- **Navegador**: as partes sem janela param. A janela só fica em segundo plano, porque o Windows espera por janela parada
-  e a espera trava o jogo.
-- **Nuvem, lojas, torrent e quem gasta muito**: só usam o que o jogo deixar livre. A nuvem nunca para, porque o Windows
-  espera por ela quando o jogo lê a pasta Documentos.
-- **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo e o iniciador dele. A loja
-  que abriu o jogo (Epic, EA, Ubisoft) só espera a vez, sem parar.
-- **Alt+Tab** solta tudo na hora, menos a prioridade do jogo.
+- **O jogo** não é tocado (0.5.1).
+- **Navegador, torrent, Office e papel de parede animado**: só usam o que o jogo deixar livre. Nenhum programa para (0.5.1).
+- **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo, o iniciador dele, lojas,
+  nuvem e programa que não conhece (0.5.1).
+- **Alt+Tab** solta tudo na hora.
 - **Se o RodaLeve cair**, um segundo programa, que só espera por isso, lê o registro gravado antes de cada mudança e
   solta tudo. Se os dois caírem, o RodaLeve solta quando abrir de novo.
-- **Nunca piora o jogo nem melhora os outros**: um jogo que já passava mais na frente continua assim.
+- **Nunca melhora os outros**: um programa que já esperava mais continua assim.
 - **Se um programa recusar**, ele não insiste.
 
 ## O modo leve automático
@@ -58,12 +55,12 @@ Pedido em 2026-12-30: uma placa de vídeo e um processador virtuais, para o Roda
 Um programa não cria a força de uma placa ou de um processador. As duas peças são uma camada em cima das que existem. O jogo
 continua vendo o nome verdadeiro delas, e a tela só mostra o que acontece de verdade.
 
-- **Supernova 5000**: os programas segurados vão para o fim da fila da placa; o modo leve desenha menos pontos e amplia o
+- **Supernova 5000**: o modo leve desenha menos pontos e amplia o
   resto; em PC com duas placas, os jogos abrem na mais forte a partir da segunda vez. O ganho só aparece depois de medido.
 - **Kaibam 777**: os programas segurados ficam nos núcleos econômicos ou, sem eles, em um quarto dos núcleos. Com menos de
-  4 núcleos não há divisão. O jogo pode usar todos e nunca entra no modo econômico.
+  4 núcleos não há divisão. O jogo pode usar todos.
 - **Só os segurados são confinados.** Prender o Discord ou um programa desconhecido em poucos núcleos poderia cortar a voz.
-- **O jogo não ganha prioridade máxima na placa**, porque isso pode travar quem transmite a tela.
+- **A fila da placa de vídeo é do Windows.** O RodaLeve não muda a prioridade de ninguém nela (0.5.1).
 
 ## A meta de FPS
 
@@ -83,6 +80,23 @@ meta ou até o fim do que o jogo deixa, dizendo em qual dos dois parou.
 - **Nível Supernova**: só no Hogwarts Legacy e nos jogos da Unreal. No GTA V e no FiveM, "O mais leve" já é o fundo.
 
 Ficou de fora: gerar quadros falsos, entrar no jogo, baixar a resolução da tela e prioridade máxima na placa.
+
+## O que a 0.5.1 tirou
+
+Em 2026-12-30, chegou um relato de jogo fechando depois de muito tempo aberto, placa de vídeo travando e aparelhos
+desconectando. A causa não foi provada: faltam os registros daquele PC. Saiu tudo o que podia forçar a máquina:
+
+- **Guia da RX 580 com limite de energia no máximo, memória mais rápida e Chill desligado.** Esquenta a placa e puxa mais
+  da fonte. É a suspeita mais forte, porque explica os dois sintomas.
+- **Segurar programa desconhecido.** Medido no Windows, com o processador cheio, um programa segurado ficou até 5,5
+  segundos sem rodar. O de um controle ou fone pode perder o aparelho assim.
+- **Parar partes do navegador.** Uma delas usa a placa de vídeo.
+- **Energia no máximo**, que valia até com o RodaLeve fechado, e **sincronização com a tela desligada**.
+- **Prioridade do jogo.** Medido, não atrasou os outros programas, mas o ganho não paga o risco.
+
+O que o RodaLeve ligou é desfeito quando a versão nova abre. O que a pessoa mudou no AMD Software, só ela desfaz.
+
+O exame lê os registros do Windows, e o relatório leva isso a quem vai ajudar.
 
 ## A atualização por dentro
 

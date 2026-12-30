@@ -7,17 +7,18 @@
     openLink,
     turnOff,
     turnOn,
+    version,
     type Changed,
     type Exam,
     type Guard,
     type Link,
     type Monster,
-    type State,
     type View,
   } from "./api";
   import Card from "./Card.svelte";
   import GuardPanel from "./Guard.svelte";
   import Pieces from "./Pieces.svelte";
+  import { report, states } from "./report";
   import Xray from "./Xray.svelte";
 
   let {
@@ -36,7 +37,14 @@
   /** Só o que a pessoa marcou ou desmarcou. */
   const picked = new SvelteMap<string, boolean>();
 
-  let held = $derived(exam?.parts.filter((p) => p.state === "bad" || p.state === "improve").length ?? 0);
+  /** Um programa que fechou com erro não segura o PC; placa, peça ou energia falhando vem antes de tudo. */
+  let held = $derived(
+    exam?.parts.filter((p) => p.id !== "errors" && (p.state === "bad" || p.state === "improve")).length ?? 0,
+  );
+  let failing = $derived(exam?.parts.some((p) => p.id === "errors" && p.state === "bad"));
+  let copied = $state(false);
+  /** O relatório na tela, para copiar à mão quando o Windows não deixa. */
+  let written = $state("");
   let tunings = $derived(monster?.tunings ?? []);
   let isStartup = (id: string) => id.startsWith("inicio:");
   let windows = $derived(tunings.filter((t) => !isStartup(t.id)));
@@ -51,12 +59,6 @@
   let card = $derived(/\bRX ?(4[678]0|5[789]0)\b/i.exec(view.pc?.gpu ?? "")?.[0]);
   let some = $derived(wanted.tunings.length + wanted.games.length > 0);
 
-  const states: Record<State, string> = {
-    bad: "Arrume primeiro",
-    improve: "Dá para melhorar",
-    unknown: "Não consegui ler",
-    good: "Está bom",
-  };
   const links: Record<Link, string> = {
     "amd-driver": "Abrir página da AMD",
     "nvidia-driver": "Abrir página da NVIDIA",
@@ -113,6 +115,18 @@
     }
   }
 
+  async function copy() {
+    copied = false;
+    written = "";
+    const text = report(await version().catch(() => "?"), view, exam, monster, guard);
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      written = text;
+    }
+  }
+
   const open = (link: Link | null) =>
     link &&
     openLink(link).catch((reason) => {
@@ -141,13 +155,15 @@
     <p class="result" aria-live="polite">
       {#if busy === "exam" && !exam}Examinando o seu PC…
       {:else if !exam}Não consegui examinar este PC. Os ajustes abaixo funcionam mesmo assim.
+      {:else if failing}O Windows anotou erros sérios neste PC
       {:else if held === 0}Nada segurando o seu PC
       {:else if held === 1}1 coisa segura o seu PC
       {:else}{held} coisas seguram o seu PC{/if}
     </p>
     <p>
-      Quando o jogo abre, a força do PC vai toda para ele e o resto espera. O que nem assim resolver, o exame diz qual
-      peça segura.
+      {#if failing}Veja em “Erros anotados pelo Windows”, logo abaixo, antes de jogar de novo.
+      {:else}Quando o jogo abre, os programas que gastam por trás esperam. O que nem assim resolver, o exame diz qual peça
+        segura.{/if}
     </p>
     <div class="actions">
       {#if !monster?.on || some}<button
@@ -185,10 +201,19 @@
   <section aria-labelledby="parts">
     <div class="line">
       <h3 id="parts">Peças do PC</h3>
-      <button disabled={busy !== null} onclick={check}>
-        {busy === "exam" ? "Examinando…" : "Examinar de novo"}
-      </button>
+      <div class="actions">
+        <button onclick={copy}>Copiar relatório</button>
+        <button disabled={busy !== null} onclick={check}>
+          {busy === "exam" ? "Examinando…" : "Examinar de novo"}
+        </button>
+      </div>
     </div>
+    <p class="weak" role="status">
+      {#if copied}Relatório copiado. Cole na conversa com quem vai ajudar.
+      {:else if written}O Windows não deixou copiar. Selecione o texto e copie com Ctrl + C.
+      {:else}O jogo travou? O relatório junta as peças, os erros e a última partida, sem o seu nome.{/if}
+    </p>
+    {#if written}<textarea aria-label="Relatório" readonly rows="12" value={written}></textarea>{/if}
     <ul class="parts" aria-labelledby="parts">
       {#each exam.parts as part (part.id)}
         <li id="peca-{part.id}" class={part.state}>
@@ -298,6 +323,15 @@
     font-size: 1.0625rem;
     font-weight: 680;
     line-height: 1.5;
+  }
+  textarea {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--mata);
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--texto);
+    font: inherit;
   }
   .parts li {
     display: grid;

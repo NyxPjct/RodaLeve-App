@@ -81,7 +81,12 @@ fn gta_levels_have_exact_values() {
         .apply(&GameId::FiveM, Level::Lightest, None)
         .unwrap();
     assert_eq!(read(&keys), ["0", "0", "0", "1", "0.000000"]);
-    assert_eq!(gta(&file, "video", "VSync"), "0");
+    // Sem ela, a placa desenha quadros que a tela nem mostra e fica no máximo o tempo todo.
+    assert_eq!(
+        gta(&file, "video", "VSync"),
+        "1",
+        "a sincronização é da pessoa"
+    );
     assert_eq!(
         gta(&file, "video", "ScreenHeight"),
         "1080",

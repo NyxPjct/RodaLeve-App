@@ -31,7 +31,7 @@ O RodaLeve foi testado sem os jogos e sem o PC de ninguém. Este teste mostra se
 2. Meça o jogo antes, como acima, com o modo leve desfeito.
 3. Feche o jogo, veja o que está marcado e clique em **Ligar Modo Monstro**.
 4. Meça de novo. A tela diz quem está segurando o FPS.
-5. Clique em **Voltar tudo ao que era** e confira o plano de energia e a aba Inicializar do Gerenciador
+5. Clique em **Voltar tudo ao que era** e confira a aba Inicializar do Gerenciador
    de Tarefas.
 
 ## Testar o vigia
@@ -48,6 +48,13 @@ O RodaLeve foi testado sem os jogos e sem o PC de ninguém. Este teste mostra se
 1. Quando sair versão nova, o canto de baixo, à esquerda, mostra **Versão X pronta**.
 2. Feche os jogos e clique em **Atualizar agora**. O RodaLeve fecha, instala e abre de novo sozinho.
 3. Confira se o número da versão mudou e se o Modo Monstro continua ligado.
+
+## Se o jogo fechar, a tela apagar ou um aparelho desconectar
+
+1. Abra o RodaLeve e clique em **Examinar de novo**. Leia **Erros anotados pelo Windows**.
+2. Clique em **Copiar relatório** e guarde o texto.
+3. Clique em **Voltar tudo ao que era**, saia do RodaLeve pelo ícone perto do relógio, reinicie o PC e jogue o mesmo
+   tempo sem ele. Se acontecer de novo, a causa não é o RodaLeve: comece pela temperatura, pela fonte e pelo driver.
 
 ## O que anotar
 

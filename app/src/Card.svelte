@@ -12,42 +12,41 @@
 
 <section aria-labelledby="card">
   <div class="line">
-    <h3 id="card">{card} no talo</h3>
+    <h3 id="card">Cuidados com a {card}</h3>
     <button onclick={open}>Abrir AMD Software</button>
   </div>
   <p>
-    Estes ajustes ficam no programa da própria AMD, e só você pode fazer. Mude um por vez e meça o jogo depois de cada
-    um.
+    Para jogar por horas sem a placa travar. Estes ajustes ficam no programa da própria AMD, e só você pode fazer.
   </p>
   {#if error}<p class="notice error" role="alert">{error}</p>{/if}
   <ol>
     <li>
+      <h4>Volte a placa ao ajuste de fábrica</h4>
+      <p>
+        Em Desempenho, abra Ajuste e escolha o padrão. Até a versão 0.5.0, este guia dizia para subir o limite de
+        energia e a memória da placa. Isso esquenta mais, puxa mais da fonte e pode travar o jogo ou desligar o PC. Se
+        você fez, desfaça: o RodaLeve não consegue mudar isso por você.
+      </p>
+    </li>
+    <li>
+      <h4>Limite os quadros à sua tela</h4>
+      <p>
+        Em Jogos, abra Gráficos e ligue o Radeon Chill, com o mínimo e o máximo iguais à taxa da sua tela, como 60. A
+        placa para de desenhar quadros que a tela nem mostra e trabalha mais fria. Vale até no GTA V e no FiveM.
+      </p>
+    </li>
+    <li>
       <h4>Veja se ela está quente</h4>
       <p>
-        Em Desempenho, abra Métricas e jogue uns 15 minutos. Perto de 90 °C a placa diminui a própria velocidade.
-        Nesse caso, limpar a poeira e trocar a pasta térmica devolve o FPS perdido.
+        Em Desempenho, abra Métricas e jogue uns 15 minutos. Se passar de 85 °C, limpe a poeira. Se continuar, troque a
+        pasta térmica.
       </p>
     </li>
     <li>
-      <h4>Solte o limite de energia</h4>
+      <h4>Confira a fonte e os cabos</h4>
       <p>
-        Em Desempenho, abra Ajuste e escolha o ajuste manual. Ligue o ajuste de energia e suba o limite até o fim. A
-        placa segura a velocidade alta por mais tempo e esquenta mais, então faça depois do passo 1.
-      </p>
-    </li>
-    <li>
-      <h4>Desligue o que segura o jogo</h4>
-      <p>
-        Em Jogos, abra Gráficos. Deixe o Radeon Chill desligado, porque ele baixa o FPS de propósito, e ligue o Radeon
-        Anti-Lag, que faz o comando responder mais rápido. Se o Radeon Boost aparecer para o seu jogo, ligue também.
-      </p>
-    </li>
-    <li>
-      <h4>Se quiser ir além, suba a memória da placa</h4>
-      <p>
-        No mesmo ajuste manual, suba a memória de vídeo de 25 em 25 MHz e jogue entre um passo e outro. Se aparecerem
-        riscos, cores erradas ou travamento, volte dois passos. Em uma RX 580 testada pelo TechPowerUp, subir memória
-        e velocidade deu 6% a mais. A sua pode dar menos, e forçar demais pode desligar o PC no meio do jogo.
+        Com o PC fora da tomada, encaixe bem o cabo de energia da placa, direto da fonte e sem adaptador. Se a tela
+        apaga ou o PC desliga no meio do jogo, a fonte é uma das primeiras suspeitas.
       </p>
     </li>
   </ol>

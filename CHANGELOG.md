@@ -2,6 +2,18 @@
 
 O texto de cada versão aparece dentro do app, em **O que mudou**.
 
+## 0.5.1 (2026-12-30)
+
+Conserto para quem teve jogo fechando depois de muito tempo, placa de vídeo travando ou aparelho desconectando. Tudo o que podia forçar a placa, a fonte ou os aparelhos saiu. O que o RodaLeve tinha ligado é desfeito sozinho quando ele abre.
+
+- **Se você seguiu o guia da RX 580** e subiu o limite de energia ou a memória da placa no AMD Software, volte ao padrão lá. O RodaLeve não consegue desfazer isso.
+- O vigia não toca mais no jogo, não para mais nenhum programa e só segura os que sabidamente gastam por trás. Programa desconhecido, que pode ser o do seu controle ou fone, fica em paz. Lojas e nuvem também.
+- O Modo Monstro não liga mais a energia no máximo, que não deixava o processador descansar, nem muda como os jogos em janela usam a placa.
+- O modo leve não desliga mais a sincronização com a tela, que deixava a placa no máximo o tempo todo.
+- O exame mostra os erros que o Windows anotou nos últimos 7 dias: placa que parou de responder, PC que desligou de repente, peça com defeito e programa que fechou.
+- Botão Copiar relatório, para mandar a quem vai ajudar.
+- O guia da RX 580 agora é de cuidados: ajuste de fábrica, limite de quadros, temperatura, fonte e cabos.
+
 ## 0.5.0 (2026-12-30)
 
 - O RodaLeve se atualiza por dentro: ele avisa quando sai versão nova, e você clica em Atualizar agora.

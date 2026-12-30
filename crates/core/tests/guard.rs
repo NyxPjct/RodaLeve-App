@@ -60,11 +60,6 @@ impl Desk for Fake {
             state.pressed.insert(held.id, held.how).is_none(),
             "duas vezes"
         );
-        if held.how == How::Freeze {
-            for program in state.programs.iter_mut().filter(|p| p.id == held.id) {
-                program.ram_mb = 5;
-            }
-        }
         Ok(())
     }
     fn free(&self, held: &Held) -> io::Result<()> {
@@ -94,7 +89,6 @@ fn program(id: u32, parent: u32, path: &str) -> Program {
         name: path.rsplit('\\').next().unwrap().into(),
         path: path.into(),
         started: u64::from(id),
-        cpu_ms: 0,
         ram_mb: 50,
         windowed: true,
     }
@@ -104,7 +98,7 @@ const GAME: u32 = 100;
 const FIVEM: &str =
     r"C:\Users\eu\AppData\Local\FiveM\FiveM.app\data\cache\subprocess\FiveM_b3095_GTAProcess.exe";
 
-/// Navegador com janela (30) e duas partes por trás (31 e 32), Discord, loja, nuvem e o jogo.
+/// Navegador com janela (30) e duas partes por trás (31 e 32), Discord, torrent (40) e o jogo.
 fn world() -> Vec<Program> {
     let hidden = |id, parent, path| Program {
         windowed: false,
@@ -132,7 +126,7 @@ fn world() -> Vec<Program> {
         ),
         Program {
             windowed: false,
-            ..program(40, 1, r"C:\Program Files\Microsoft OneDrive\OneDrive.exe")
+            ..program(40, 1, r"C:\Program Files\qBittorrent\qbittorrent.exe")
         },
         program(50, 1, r"C:\Program Files\Editor\editor.exe"),
         program(90, 1, r"C:\Users\eu\AppData\Local\FiveM\FiveM.exe"),
@@ -201,12 +195,12 @@ impl Home {
     }
 }
 
-const HOLDING: [(u32, How); 5] = [
+/// O jogo e o que faz parte dele não entram: o vigia nem encosta neles.
+const HOLDING: [(u32, How); 4] = [
     (30, How::Slow),
-    (31, How::Freeze),
-    (32, How::Freeze),
+    (31, How::Slow),
+    (32, How::Slow),
     (40, How::Slow),
-    (GAME, How::Boost),
 ];
 
 #[test]
@@ -223,7 +217,6 @@ fn a_game_in_front_gets_everything_and_the_rest_is_held() {
     let playing = home.playing().unwrap();
     assert_eq!(playing.name, "FiveM");
     assert!(!playing.away);
-    assert_eq!(playing.freed_mb, 590);
 }
 
 #[test]
@@ -233,11 +226,7 @@ fn everything_comes_back_when_the_person_leaves_the_game_for_a_moment() {
     home.ticks(1);
     home.front(30);
     home.ticks(1);
-    assert_eq!(
-        home.pressed(),
-        [(GAME, How::Boost)],
-        "o navegador volta na hora"
-    );
+    assert!(home.pressed().is_empty(), "o navegador volta na hora");
     assert!(home.playing().unwrap().away);
     home.front(GAME);
     home.ticks(1);
@@ -264,7 +253,7 @@ fn everything_comes_back_when_the_game_closes() {
     assert!(view.playing.is_none());
     let last = view.last.unwrap();
     assert_eq!((last.name.as_str(), last.minutes), ("FiveM", 2));
-    assert_eq!(last.held, ["chrome", "OneDrive"]);
+    assert_eq!(last.held, ["chrome", "qbittorrent"]);
     assert!(!home.guard.tick().closed, "avisa uma vez só");
 }
 
@@ -281,7 +270,7 @@ fn a_crash_does_not_leave_anything_held() {
             .unwrap()
             .record_at_press
             .iter()
-            .all(|r| r.contains("\"Freeze\""))
+            .all(|r| r.contains("\"Slow\""))
     );
 
     let again = Guard::new(Box::new(home.windows.clone()), home.dir.path().to_owned());
@@ -297,21 +286,21 @@ fn what_could_not_be_released_is_tried_again() {
     home.set(|state| state.refuse_free = true);
     home.front(1);
     home.ticks(1);
-    assert_eq!(home.pressed().len(), 5);
+    assert_eq!(home.pressed().len(), 4);
     home.set(|state| state.refuse_free = false);
     home.ticks(1);
-    assert_eq!(home.pressed(), [(GAME, How::Boost)]);
+    assert!(home.pressed().is_empty());
 }
 
 #[test]
 fn one_refusal_does_not_stop_the_others() {
     let home = home();
-    home.set(|state| state.refuse = vec![31, GAME]);
+    home.set(|state| state.refuse = vec![31]);
     home.front(GAME);
     home.ticks(1);
     assert_eq!(
         home.pressed(),
-        [(30, How::Slow), (32, How::Freeze), (40, How::Slow)]
+        [(30, How::Slow), (32, How::Slow), (40, How::Slow)]
     );
     home.guard.release();
     assert!(home.pressed().is_empty());
@@ -333,25 +322,44 @@ fn programs_that_open_during_the_game_are_held_too() {
         });
     });
     home.ticks(6);
-    assert!(home.pressed().contains(&(133, How::Freeze)));
+    assert!(home.pressed().contains(&(133, How::Slow)));
 }
 
-/// Um programa qualquer só é segurado quando está mesmo gastando.
+/// Pode ser o programa de um controle, fone ou teclado. Segurado, o aparelho desconecta.
 #[test]
-fn an_unknown_program_is_held_only_when_it_is_hungry() {
+fn an_unknown_program_is_never_touched_however_much_it_uses() {
     let home = home();
+    home.set(|state| {
+        for p in state.programs.iter_mut().filter(|p| p.id == 50) {
+            p.ram_mb = 900;
+        }
+    });
     home.front(GAME);
     home.ticks(1);
-    let threads = std::thread::available_parallelism().unwrap().get() as u64;
-    for _ in 0..12 {
-        home.set(|state| {
-            for p in state.programs.iter_mut().filter(|p| p.id == 50) {
-                p.cpu_ms += 100 * threads;
-            }
-        });
-        home.ticks(1);
-    }
-    assert!(home.pressed().contains(&(50, How::Slow)));
+    home.ticks(12);
+    assert_eq!(home.pressed(), HOLDING);
+    let programs = home.guard.view().programs;
+    let editor = programs.iter().find(|p| p.name == "editor").unwrap();
+    assert_eq!((editor.care, editor.chosen), (Care::Leave, false));
+}
+
+/// Até a 0.5.0 dava para parar um programa de vez. Quem escolheu isso continua com ele segurado, e as
+/// outras escolhas não se perdem.
+#[test]
+fn an_old_choice_to_stop_a_program_only_holds_it() {
+    let home = home();
+    std::fs::write(
+        home.dir.path().join("vigia.json"),
+        r#"{"on":true,"auto_light":true,"programs":{"discord.exe":"stop","qbittorrent.exe":"leave"}}"#,
+    )
+    .unwrap();
+    let guard = Guard::new(Box::new(home.windows.clone()), home.dir.path().to_owned());
+    home.front(GAME);
+    home.set(|state| state.now += 1000);
+    guard.tick();
+    let pressed = home.pressed();
+    assert!(pressed.contains(&(20, How::Slow)), "{pressed:?}");
+    assert!(!pressed.iter().any(|(id, _)| *id == 40), "{pressed:?}");
 }
 
 #[test]
@@ -359,14 +367,11 @@ fn the_person_decides_what_happens_to_each_program() {
     let home = home();
     home.guard.choose("chrome.exe", Some(Care::Leave)).unwrap();
     home.guard.choose("discord.exe", Some(Care::Slow)).unwrap();
-    home.guard.choose("svchost.exe", Some(Care::Stop)).unwrap();
+    home.guard.choose("svchost.exe", Some(Care::Slow)).unwrap();
     home.front(GAME);
     home.ticks(1);
     // O Windows nunca é tocado, nem a pedido.
-    assert_eq!(
-        home.pressed(),
-        [(20, How::Slow), (40, How::Slow), (GAME, How::Boost)]
-    );
+    assert_eq!(home.pressed(), [(20, How::Slow), (40, How::Slow)]);
     let view = home.guard.view();
     let care = |name: &str| {
         view.programs
@@ -393,37 +398,48 @@ fn a_browser_that_opened_the_game_is_still_held() {
     assert_eq!(home.pressed(), HOLDING);
 }
 
-/// A loja que abriu o jogo também pode esperar. Ela fica mais lenta, mas nunca para: o jogo
-/// ainda pode perguntar algo a ela.
+/// Segurado, um programa pode ficar segundos sem rodar com o processador cheio. O jogo pergunta coisas à
+/// loja, e o Windows pergunta à nuvem quando o jogo abre algo em Documentos: as duas ficam em paz.
 #[test]
-fn the_store_that_opened_the_game_waits_too() {
+fn what_the_game_may_be_waiting_for_is_left_alone() {
     let home = home();
-    let store = program(
-        70,
-        1,
-        r"C:\Program Files (x86)\Epic Games\Launcher\EpicGamesLauncher.exe",
-    );
-    let helper = Program {
-        windowed: false,
-        ..program(
-            71,
-            70,
-            r"C:\Program Files (x86)\Epic Games\Launcher\EpicWebHelper.exe",
-        )
-    };
     home.set(|state| {
         state.programs = vec![
-            store,
-            helper,
+            program(
+                70,
+                1,
+                r"C:\Program Files (x86)\Epic Games\Launcher\EpicGamesLauncher.exe",
+            ),
+            program(
+                71,
+                70,
+                r"C:\Program Files (x86)\Epic Games\Launcher\EpicWebHelper.exe",
+            ),
+            program(
+                72,
+                1,
+                r"C:\Program Files\Electronic Arts\EA Desktop\EADesktop.exe",
+            ),
+            program(
+                73,
+                1,
+                r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe",
+            ),
+            program(74, 1, r"C:\Program Files (x86)\Battle.net\Battle.net.exe"),
+            program(75, 1, r"C:\Riot Games\Riot Client\RiotClientServices.exe"),
+            program(76, 1, r"C:\Program Files\Microsoft OneDrive\OneDrive.exe"),
+            program(
+                77,
+                1,
+                r"C:\Program Files\Google\Drive File Stream\GoogleDriveFS.exe",
+            ),
             program(GAME, 70, r"C:\Program Files\Epic Games\Jogo\Jogo.exe"),
         ];
     });
     home.front(GAME);
     home.ticks(1);
-    assert_eq!(
-        home.pressed(),
-        [(70, How::Slow), (71, How::Slow), (GAME, How::Boost)]
-    );
+    assert_eq!(home.playing().unwrap().name, "Jogo");
+    assert!(home.pressed().is_empty(), "{:?}", home.pressed());
 }
 
 #[test]
@@ -559,17 +575,17 @@ fn the_multiplayer_launcher_is_not_slowed_down() {
     home.front(GAME);
     home.ticks(1);
     assert_eq!(home.playing().unwrap().name, "Hogwarts Legacy");
-    assert_eq!(home.pressed(), [(GAME, How::Boost)]);
+    assert!(home.pressed().is_empty());
 }
 
-/// Um jogo com antitrapaça pode recusar. Insistir não muda a resposta e chama atenção.
+/// Alguns programas recusam. Insistir não muda a resposta.
 #[test]
 fn a_no_is_accepted_the_first_time() {
     let home = home();
-    home.set(|state| state.refuse = vec![31, GAME]);
+    home.set(|state| state.refuse = vec![31]);
     home.front(GAME);
     home.ticks(60);
-    assert_eq!(home.windows.0.lock().unwrap().denied, 2);
+    assert_eq!(home.windows.0.lock().unwrap().denied, 1);
 }
 
 /// Disco cheio ou arquivo trancado: o que está segurado é solto mesmo assim.
@@ -622,18 +638,23 @@ fn shows_how_the_processor_is_divided() {
     assert_eq!((cores.total, cores.shared), (4, 1));
 }
 
-/// Quem atualiza com um jogo aberto tem um registro da versão anterior, sem os campos novos.
+/// Quem atualiza com um jogo aberto tem um registro da versão anterior, com programas parados e o jogo
+/// na frente dos outros.
 #[test]
 fn releases_what_an_older_version_was_holding() {
     let home = home();
-    home.front(GAME);
-    home.ticks(1);
+    home.set(|state| {
+        state.pressed.insert(31, How::Freeze);
+        state.pressed.insert(GAME, How::Boost);
+    });
     std::fs::write(
         home.dir.path().join("vigia-segurados.json"),
         r#"[{"id":31,"started":31,"name":"chrome.exe","how":"Freeze",
-            "before":{"priority":32,"memory":5,"disk":2,"gpu":null}}]"#,
+             "before":{"priority":32,"memory":5,"disk":2,"gpu":2}},
+            {"id":100,"started":100,"name":"FiveM_b3095_GTAProcess.exe","how":"Boost",
+             "before":{"priority":32,"eco":[0,0]}}]"#,
     )
     .unwrap();
     Guard::new(Box::new(home.windows.clone()), home.dir.path().to_owned());
-    assert!(!home.pressed().iter().any(|(id, _)| *id == 31));
+    assert!(home.pressed().is_empty());
 }

@@ -9,8 +9,8 @@ atualiza por dentro.
 
 - **Modo Monstro**: examina o PC peça por peça, diz o que arrumar primeiro e prepara o Windows e os jogos
   com um clique.
-- **Vigia dos jogos**: percebe que um jogo abriu, qualquer um, passa a força do PC para ele e segura o que gasta
-  por trás. Quando você sai do jogo, tudo volta ao normal.
+- **Vigia dos jogos**: percebe que um jogo abriu, qualquer um, e segura os programas que gastam por trás. Quando
+  você sai do jogo, tudo volta ao normal.
 - **Supernova 5000 e Kaibam 777**: a placa de vídeo e o processador virtuais do RodaLeve. São uma camada em cima
   das peças de verdade: tiram o máximo delas para o jogo, e não criam força nova.
 - **Modo leve automático**: deixa o jogo mais leve antes de ele abrir e coloca de volta se o jogo trocar.
@@ -26,7 +26,7 @@ Outro clique desfaz tudo.
 | GTA V (Legacy) | Muda as configurações do GTA V | GTA V normal |
 | Hogwarts Legacy | Muda as configurações do jogo | Deve valer no ArcaneMP, ainda não testado |
 | Jogos feitos na Unreal | Muda as mesmas opções do menu do jogo, depois que ele abriu uma vez | Deve valer em todos, ainda não testado |
-| Qualquer jogo | O vigia dá a força do PC a ele. O [Magpie](https://github.com/Blinue/Magpie) amplia uma janela pequena | Vale em todos |
+| Qualquer jogo | O vigia segura o que gasta por trás. O [Magpie](https://github.com/Blinue/Magpie) amplia uma janela pequena | Vale em todos |
 
 O GTA V Enhanced ainda não é compatível.
 
@@ -47,17 +47,19 @@ O GTA V Enhanced ainda não é compatível.
 `%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. Não altera os arquivos do jogo nem entra nele
 enquanto roda.
 
-**No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: plano de energia,
-gravação de jogos da Xbox, Modo de Jogo, jogos em janela, transparência, programas que abrem sozinhos e o próprio
+**No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: gravação de jogos da
+Xbox, Modo de Jogo, transparência, programas que abrem sozinhos e o próprio
 RodaLeve abrindo com o Windows, para o vigia funcionar. Ele não troca driver, não faz overclock e não desliga
 antivírus nem serviços. Em PC com duas placas de vídeo, pede ao Windows para abrir cada jogo na mais forte.
 
-**Nos programas abertos**, só enquanto o jogo está na frente: o jogo ganha prioridade, as partes escondidas do
-navegador param e os programas que gastam muito esperam a vez, em poucos núcleos do processador. Com a memória quase
-cheia, sai dela o que eles não estão usando. Nada é fechado, e um
-segundo programa pequeno solta tudo se o RodaLeve cair. Ele nunca mexe no Windows, no
-antivírus, no antitrapaça nem no programa da placa de vídeo. Se o jogo recusar a prioridade, ele não insiste. Você
-escolhe o que fazer com cada programa.
+**Nos programas abertos**, só enquanto o jogo está na frente: navegador, torrent, Office e outros que sabidamente gastam
+por trás esperam a vez, em poucos núcleos do processador. Com a memória quase cheia, sai dela o que eles não estão
+usando. Nada é fechado nem parado, e um segundo programa pequeno solta tudo se o RodaLeve cair. Ele não toca no jogo, no
+Windows, no antivírus, no antitrapaça, no programa da placa de vídeo nem em programa que não conhece. Você escolhe o que
+fazer com cada um.
+
+**No exame**, ele lê os erros que o Windows anotou nos últimos 7 dias. Eles só saem do PC se você copiar o relatório e
+mandar para alguém.
 
 Para desfazer, clique em **Voltar tudo ao que era**, no Modo Monstro. O desinstalador também oferece isso.
 

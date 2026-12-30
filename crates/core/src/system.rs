@@ -26,7 +26,6 @@ pub trait System: Send + Sync {
     fn write(&self, slot: &Slot, value: Option<&Value>) -> io::Result<()>;
     /// Programas que abrem junto com o Windows e que a pessoa pode pausar sem ser administradora.
     fn startup(&self) -> io::Result<Vec<String>>;
-    fn is_laptop(&self) -> bool;
 }
 
 /// O Windows deste PC.
@@ -90,10 +89,6 @@ impl System for Windows {
             .map(|(name, _)| name)
             .filter(|name| !name.is_empty())
             .collect())
-    }
-
-    fn is_laptop(&self) -> bool {
-        plugged_in().is_some()
     }
 }
 
@@ -172,9 +167,6 @@ impl System for Windows {
     }
     fn startup(&self) -> io::Result<Vec<String>> {
         Err(unsupported())
-    }
-    fn is_laptop(&self) -> bool {
-        false
     }
 }
 

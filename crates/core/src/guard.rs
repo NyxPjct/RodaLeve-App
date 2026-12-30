@@ -1,5 +1,5 @@
-//! O vigia: percebe que um jogo abriu, passa a força do PC para ele e segura o resto até a pessoa
-//! sair do jogo.
+//! O vigia: percebe que um jogo abriu e segura, até a pessoa sair dele, os programas que sabidamente
+//! gastam por trás. O jogo e os programas desconhecidos não são tocados.
 
 use crate::{
     cores::Cores,
@@ -10,7 +10,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
@@ -20,11 +20,9 @@ use std::{
 #[serde(rename_all = "kebab-case")]
 pub enum Care {
     Leave,
-    /// Funciona só com o que o jogo não usar.
+    /// Funciona só com o que o jogo não usar. Até a 0.5.0 também dava para parar o programa.
+    #[serde(alias = "stop")]
     Slow,
-    /// As partes que trabalham por trás param; as que têm janela só ficam em segundo plano. Parar
-    /// uma janela faz o Windows esperar por ela, e a espera trava o jogo.
-    Stop,
 }
 
 const BROWSERS: &[&str] = &[
@@ -37,25 +35,12 @@ const BROWSERS: &[&str] = &[
     "browser.exe",
     "chromium.exe",
 ];
-/// Gastam por trás e podem esperar. Os de nuvem nunca param de vez: o Windows espera por eles
-/// quando o jogo lê a pasta Documentos.
+/// Gastam por trás e ninguém espera por eles. Segurado, um programa pode ficar segundos sem rodar com o
+/// processador cheio, então aqui não entra nada de que o jogo, o Windows ou um aparelho dependa.
 const CAN_WAIT: &[&str] = &[
-    "onedrive.exe",
-    "googledrivefs.exe",
-    "dropbox.exe",
     "utorrent*.exe",
     "bittorrent*.exe",
     "qbittorrent.exe",
-    "epicgameslauncher.exe",
-    "epicwebhelper.exe",
-    "eadesktop.exe",
-    "eabackgroundservice.exe",
-    "origin*.exe",
-    "upc.exe",
-    "ubisoft*.exe",
-    "battle.net.exe",
-    "riotclient*.exe",
-    "riot client.exe",
     "teams.exe",
     "ms-teams.exe",
     "skype.exe",
@@ -70,8 +55,9 @@ const CAN_WAIT: &[&str] = &[
     "wallpaper64.exe",
     "lively*.exe",
 ];
-/// Conversa, música, gravação e os programas do mouse e do teclado: atrasar um destes se nota no jogo.
+/// Não são jogos e ficam em paz, como todo programa desconhecido, que pode ser o de um controle ou fone.
 const NEEDED: &[&str] = &[
+    // Conversa, música e gravação.
     "discord*.exe",
     "teamspeak*.exe",
     "ts3client*.exe",
@@ -81,12 +67,13 @@ const NEEDED: &[&str] = &[
     "zoom.exe",
     "voicemod*.exe",
     "voicemeeter*.exe",
-    "steam*.exe",
     "spotify.exe",
     "deezer.exe",
     "obs32.exe",
     "obs64.exe",
     "streamlabs*.exe",
+    "sharex.exe",
+    // Mouse e teclado.
     "lghub*.exe",
     "logi*.exe",
     "razer*.exe",
@@ -96,7 +83,22 @@ const NEEDED: &[&str] = &[
     "steelseries*.exe",
     "autohotkey*.exe",
     "powertoys*.exe",
-    "sharex.exe",
+    // O jogo pergunta coisas à loja dele enquanto roda.
+    "steam*.exe",
+    "epicgameslauncher.exe",
+    "epicwebhelper.exe",
+    "eadesktop.exe",
+    "eabackgroundservice.exe",
+    "origin*.exe",
+    "upc.exe",
+    "ubisoft*.exe",
+    "battle.net.exe",
+    "riotclient*.exe",
+    "riot client.exe",
+    // O Windows espera por eles quando o jogo abre algo em Documentos.
+    "onedrive.exe",
+    "googledrivefs.exe",
+    "dropbox.exe",
     // O ArcaneMP: o jogo conversa com o servidor por aqui.
     "hogwartsmp*.exe",
     "cef_subprocess.exe",
@@ -157,9 +159,6 @@ const GAME_FOLDERS: &[&str] = &[
     r"\.minecraft\",
     r"\microsoft.4297127d64ec6_8wekyb3d8bbwe\",
 ];
-/// Acima disto, um programa qualquer está tirando força do jogo.
-const HUNGRY_CPU: f64 = 0.03;
-const HUNGRY_RAM_MB: u64 = 500;
 /// Segundos em tela cheia antes de acreditar que é um jogo.
 const SURE: u32 = 3;
 /// De quantos em quantos segundos procura programas novos durante o jogo.
@@ -176,7 +175,6 @@ pub struct Last {
     pub minutes: u64,
     /// Programas segurados.
     pub held: Vec<String>,
-    pub freed_mb: u64,
 }
 
 /// As escolhas da pessoa.
@@ -198,7 +196,6 @@ struct Config {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HeldView {
     pub name: String,
-    pub how: Care,
     pub count: usize,
 }
 
@@ -208,7 +205,6 @@ pub struct Playing {
     pub exe: String,
     /// A pessoa saiu do jogo por um momento, e tudo voltou ao normal.
     pub away: bool,
-    pub freed_mb: u64,
     pub held: Vec<HeldView>,
 }
 
@@ -250,12 +246,8 @@ struct Session {
     since: u64,
     away: bool,
     looked: u64,
-    /// Programas desconhecidos que se mostraram gastadores.
-    hungry: HashSet<String>,
-    /// Memória devolvida por cada programa parado.
-    freed: HashMap<(u32, u64), u64>,
     held: BTreeSet<String>,
-    /// Programas que não deixam mexer neles, como um jogo com antitrapaça. Não insiste.
+    /// Programas que não deixam mexer neles. Não insiste.
     refused: HashSet<(u32, u64)>,
 }
 
@@ -268,9 +260,6 @@ struct State {
     settled: Option<(Front, u64)>,
     /// Programa em tela cheia e há quantos segundos.
     candidate: Option<(u32, u32)>,
-    /// Processador gasto por programa na última olhada.
-    cpu: HashMap<(u32, u64), u64>,
-    cpu_at: u64,
     lightened: BTreeSet<String>,
     /// O RodaLeve está saindo, então nada mais pode ser segurado.
     closed: bool,
@@ -354,18 +343,11 @@ impl Config {
         save(&Self::path(data), Some(self))
     }
 
-    /// O que costuma ser feito com este programa, sem contar o quanto ele está gastando.
-    fn care(&self, name: &str) -> Option<Care> {
-        if let Some(care) = self.programs.get(&name.to_lowercase()) {
-            Some(*care)
-        } else if any(BROWSERS, name) {
-            Some(Care::Stop)
-        } else if any(CAN_WAIT, name) {
-            Some(Care::Slow)
-        } else if any(NEEDED, name) {
-            Some(Care::Leave)
-        } else {
-            None
+    fn care(&self, name: &str) -> Care {
+        match self.programs.get(&name.to_lowercase()) {
+            Some(care) => *care,
+            None if any(BROWSERS, name) || any(CAN_WAIT, name) => Care::Slow,
+            None => Care::Leave,
         }
     }
 
@@ -444,18 +426,16 @@ impl Guard {
         )
     }
 
-    /// Solta os escolhidos. O que não der fica no registro para a próxima volta.
-    fn free(&self, state: &mut State, which: impl Fn(&Held) -> bool) {
-        if !state.held.iter().any(&which) {
+    /// Solta todos. O que não der fica no registro para a próxima volta.
+    fn free(&self, state: &mut State) {
+        if state.held.is_empty() {
             return;
         }
         state.held.retain(|held| {
-            !which(held)
-                || self
-                    .desk
-                    .free(held)
-                    .inspect_err(|error| tracing::warn!("{} não foi solto: {error}", held.name))
-                    .is_err()
+            self.desk
+                .free(held)
+                .inspect_err(|error| tracing::warn!("{} não foi solto: {error}", held.name))
+                .is_err()
         });
         if let Err(error) = self.save_held(&state.held) {
             tracing::warn!("{error}");
@@ -467,7 +447,7 @@ impl Guard {
         let mut state = self.lock();
         state.session = None;
         state.candidate = None;
-        self.free(&mut state, |_| true);
+        self.free(&mut state);
     }
 
     /// Solta tudo e não segura mais nada. Para quando o RodaLeve está saindo.
@@ -476,70 +456,38 @@ impl Guard {
         self.release();
     }
 
-    /// Dá a prioridade ao jogo e segura os outros. Registra tudo antes de mexer.
+    /// Segura os programas que podem esperar pelo jogo. Registra tudo antes de mexer.
     fn hold(&self, state: &mut State, programs: &[Program]) {
         let State {
             config,
             session: Some(session),
             held,
-            cpu,
-            cpu_at,
             ..
         } = state
         else {
             return;
         };
-        let now = self.desk.now_ms();
-        let threads = std::thread::available_parallelism().map_or(1, usize::from) as f64;
-        let room = now.saturating_sub(*cpu_at) as f64 * threads;
-        for program in programs {
-            let before = cpu.get(&(program.id, program.started));
-            let used = before.map_or(0, |before| program.cpu_ms.saturating_sub(*before));
-            if room > 0.0 && used as f64 / room >= HUNGRY_CPU || program.ram_mb >= HUNGRY_RAM_MB {
-                session.hungry.insert(program.name.clone());
-            }
-        }
-        *cpu = programs
-            .iter()
-            .map(|p| ((p.id, p.started), p.cpu_ms))
-            .collect();
-        *cpu_at = now;
-
         let family = family(&session.game, programs);
-        let how = |program: &Program| {
-            if program.id == session.game.id {
-                return Some(How::Boost);
-            }
-            if family.contains(&program.id) || untouchable(program) {
-                return None;
-            }
-            let hungry = || session.hungry.contains(&program.name).then_some(Care::Slow);
-            match config.care(&program.name).or_else(hungry)? {
-                Care::Leave => None,
-                Care::Stop if !program.windowed => Some(How::Freeze),
-                Care::Slow | Care::Stop => Some(How::Slow),
-            }
-        };
         let is = |held: &Held, p: &Program| held.id == p.id && held.started == p.started;
         let mut unread = Vec::new();
-        let new: Vec<(Held, &Program)> = programs
+        let new: Vec<Held> = programs
             .iter()
+            .filter(|program| !family.contains(&program.id) && !untouchable(program))
+            .filter(|program| config.care(&program.name) == Care::Slow)
             .filter(|program| !held.iter().any(|held| is(held, program)))
             .filter(|program| !session.refused.contains(&(program.id, program.started)))
-            .filter_map(|program| Some((program, how(program)?)))
-            .filter_map(|(program, how)| {
+            .filter_map(|program| {
                 let Ok(before) = self.desk.read(program.id, program.started) else {
                     unread.push((program.id, program.started));
                     return None;
                 };
-                let held = Held {
+                Some(Held {
                     id: program.id,
                     started: program.started,
                     name: program.name.clone(),
-                    how,
+                    how: How::Slow,
                     before,
-                };
-                Some((held, program))
+                })
             })
             .collect();
         session.refused.extend(unread);
@@ -547,14 +495,14 @@ impl Guard {
             return;
         }
         let already = held.len();
-        held.extend(new.iter().map(|(held, _)| held.clone()));
+        held.extend(new.iter().cloned());
         if let Err(error) = self.save_held(held) {
             tracing::warn!("{error}");
             held.truncate(already);
             return;
         }
         let mut refused = Vec::new();
-        for (item, program) in &new {
+        for item in &new {
             if let Err(error) = self.desk.press(item) {
                 tracing::info!("{} não mudou: {error}", item.name);
                 // Pode ter mudado em parte.
@@ -562,14 +510,7 @@ impl Guard {
                 refused.push(item.clone());
                 continue;
             }
-            if item.how != How::Boost {
-                session.held.insert(short(&item.name));
-            }
-            if item.how == How::Freeze {
-                session
-                    .freed
-                    .insert((item.id, item.started), program.ram_mb);
-            }
+            session.held.insert(short(&item.name));
         }
         if !refused.is_empty() {
             session
@@ -578,18 +519,6 @@ impl Guard {
             held.retain(|held| !refused.contains(held));
             if let Err(error) = self.save_held(held) {
                 tracing::warn!("{error}");
-            }
-        }
-        // O que os programas parados ainda ocupam não foi devolvido.
-        if session.freed.is_empty() {
-            return;
-        }
-        for program in self.desk.programs().unwrap_or_default() {
-            let key = (program.id, program.started);
-            if new.iter().any(|(new, _)| is(new, &program))
-                && let Some(freed) = session.freed.get_mut(&key)
-            {
-                *freed = freed.saturating_sub(program.ram_mb);
             }
         }
     }
@@ -624,7 +553,7 @@ impl Guard {
         let state = &mut *state;
         let mut tick = Tick::default();
         if !state.config.on || state.closed {
-            self.free(state, |_| true);
+            self.free(state);
             return tick;
         }
         let front = self.desk.front();
@@ -637,13 +566,9 @@ impl Guard {
         {
             return tick;
         }
-        let waiting = state
-            .held
-            .iter()
-            .any(|held| state.session.is_none() || held.how != How::Boost);
         if let (Some((seen, at)), Some(front)) = (state.settled, front)
             && seen == front
-            && !waiting
+            && state.held.is_empty()
             && now < at + LOOK_AGAIN * 1000
         {
             return tick;
@@ -684,16 +609,12 @@ impl Guard {
                     tick.closed = true;
                 }
                 tick.opened = Some(game.path.clone());
-                state.cpu_at = now;
-                state.cpu.clear();
                 state.session = Some(Session {
                     name: known(&game.name).map_or_else(|| short(&game.name), |g| g.name()),
                     game,
                     since: now,
                     away: true,
                     looked: now,
-                    hungry: HashSet::new(),
-                    freed: HashMap::new(),
                     held: BTreeSet::new(),
                     refused: HashSet::new(),
                 });
@@ -714,15 +635,14 @@ impl Guard {
             if state.candidate.is_none() {
                 state.settled = Some((front, now));
             }
-            let playing = state.session.is_some();
-            self.free(state, |held| !playing || held.how != How::Boost);
+            self.free(state);
         }
         tick
     }
 
     /// O jogo fechou: solta tudo e guarda o resumo.
     fn finish(&self, state: &mut State, now: u64) {
-        self.free(state, |_| true);
+        self.free(state);
         let Some(session) = state.session.take() else {
             return;
         };
@@ -730,7 +650,6 @@ impl Guard {
         held.sort_by_key(|name| name.to_lowercase());
         state.config.last = Some(Last {
             minutes: now.saturating_sub(session.since) / 60_000,
-            freed_mb: session.freed.values().sum(),
             exe: session.game.name,
             name: session.name,
             held,
@@ -766,7 +685,7 @@ impl Guard {
                     name: short(&program.name),
                     exe: program.name.clone(),
                     ram_mb: 0,
-                    care: state.config.care(&program.name).unwrap_or(Care::Leave),
+                    care: state.config.care(&program.name),
                     chosen: state
                         .config
                         .programs
@@ -776,40 +695,24 @@ impl Guard {
         }
         let mut shown: Vec<ProgramView> = seen
             .into_values()
-            .map(|mut view| {
-                if !view.chosen
-                    && view.care == Care::Leave
-                    && view.ram_mb >= HUNGRY_RAM_MB
-                    && state.config.care(&view.exe).is_none()
-                {
-                    view.care = Care::Slow;
-                }
-                view
-            })
             .filter(|view| view.chosen || view.care != Care::Leave || view.ram_mb >= SHOWN_RAM_MB)
             .collect();
         shown.sort_by_key(|view| std::cmp::Reverse(view.ram_mb));
 
         let playing = state.session.as_ref().map(|session| {
             let mut held: BTreeMap<String, HeldView> = BTreeMap::new();
-            for item in state.held.iter().filter(|item| item.how != How::Boost) {
-                let view = held
-                    .entry(item.name.to_lowercase())
+            for item in &state.held {
+                held.entry(item.name.to_lowercase())
                     .or_insert_with(|| HeldView {
                         name: short(&item.name),
-                        how: Care::Slow,
                         count: 0,
-                    });
-                view.count += 1;
-                if item.how == How::Freeze {
-                    view.how = Care::Stop;
-                }
+                    })
+                    .count += 1;
             }
             Playing {
                 name: session.name.clone(),
                 exe: session.game.name.clone(),
                 away: session.away,
-                freed_mb: session.freed.values().sum(),
                 held: held.into_values().collect(),
             }
         });
@@ -829,7 +732,7 @@ impl Guard {
         let mut state = self.lock();
         change(&mut state.config);
         state.settled = None;
-        self.free(&mut state, |_| true);
+        self.free(&mut state);
         if let Some(session) = &mut state.session {
             session.away = true;
         }

@@ -1,6 +1,9 @@
 //! Examina o PC peça por peça e diz o que vale arrumar primeiro.
 
-use crate::hardware::Pc;
+use crate::{
+    events::{Event, Kind},
+    hardware::Pc,
+};
 use serde::Serialize;
 
 /// Ano, mês e dia.
@@ -55,6 +58,8 @@ pub struct Facts {
     pub heavy: Vec<(String, u64)>,
     /// `None`: não é um notebook.
     pub plugged_in: Option<bool>,
+    /// Os erros que o Windows anotou nos últimos sete dias.
+    pub events: Option<Vec<Event>>,
 }
 
 /// Do que mais precisa de atenção ao que está bom.
@@ -103,6 +108,7 @@ pub struct Part {
 /// O pior vem primeiro.
 pub fn examine(pc: &Pc, facts: &Facts) -> Vec<Part> {
     let mut parts = vec![
+        errors(facts),
         disk(facts),
         gpu(pc, facts),
         memory(pc, facts),
@@ -137,6 +143,78 @@ fn power(plugged_in: bool) -> Part {
                 .into(),
         ),
         ..part("power", name, State::Bad, "Notebook usando a bateria.".into())
+    }
+}
+
+/// O que o Windows anotou quando algo deu errado. Aponta para a peça, sem adivinhar.
+fn errors(facts: &Facts) -> Part {
+    let name = "Erros anotados pelo Windows";
+    let Some(events) = &facts.events else {
+        let found = "Não consegui ler os registros do Windows.".into();
+        return part("errors", name, State::Unknown, found);
+    };
+    let count = |kind: Kind| events.iter().filter(|event| event.kind == kind).count();
+    let times = |count: usize| match count {
+        1 => "1 vez".to_owned(),
+        count => format!("{count} vezes"),
+    };
+    let mut found: Vec<String> = [
+        (Kind::Card, "a placa de vídeo parou de responder"),
+        (Kind::Power, "o PC desligou de repente"),
+        (Kind::Part, "uma peça avisou que errou"),
+        (Kind::BlueScreen, "o Windows caiu em tela azul"),
+        (Kind::Device, "o programa de um aparelho caiu"),
+    ]
+    .into_iter()
+    .filter(|(kind, _)| count(*kind) > 0)
+    .map(|(kind, text)| format!("{text} {}", times(count(kind))))
+    .collect();
+    let serious = events
+        .iter()
+        .any(|event| !matches!(event.kind, Kind::Device | Kind::Crash));
+
+    let mut crashed: Vec<(&str, usize)> = Vec::new();
+    for what in events.iter().filter_map(|event| event.what.as_deref()) {
+        let program = what.split(" (").next().unwrap_or(what);
+        match crashed.iter_mut().find(|(known, _)| *known == program) {
+            Some((_, count)) => *count += 1,
+            None => crashed.push((program, 1)),
+        }
+    }
+    crashed.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    found.extend(
+        crashed
+            .iter()
+            .take(3)
+            .map(|(program, count)| format!("{program} fechou com erro {}", times(*count))),
+    );
+    if found.is_empty() {
+        let found = "Nenhum nos últimos 7 dias.".into();
+        return part("errors", name, State::Good, found);
+    }
+
+    let mut advice = Vec::new();
+    if count(Kind::Card) + count(Kind::Part) + count(Kind::BlueScreen) > 0 {
+        advice.push(
+            "Volte a placa de vídeo ao ajuste de fábrica, sem overclock, e confira a temperatura dela durante o jogo.",
+        );
+    }
+    if count(Kind::Power) > 0 {
+        advice.push(
+            "Desligar de repente pode ser a fonte, um cabo mal encaixado, calor ou o botão do gabinete. Confira nessa ordem.",
+        );
+    }
+    if count(Kind::Device) > 0 {
+        advice.push("Ligue o aparelho direto no PC, sem extensão, e troque de entrada USB.");
+    }
+    Part {
+        advice: (!advice.is_empty()).then(|| advice.join(" ")),
+        ..part(
+            "errors",
+            name,
+            if serious { State::Bad } else { State::Improve },
+            format!("Nos últimos 7 dias: {}.", found.join("; ")),
+        )
     }
 }
 

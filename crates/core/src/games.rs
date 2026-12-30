@@ -325,7 +325,7 @@ impl GameId {
         let mut tweaks = match self {
             Self::GtaV | Self::FiveM => gta_tweaks(level, texts[0]),
             Self::Hogwarts => hogwarts_tweaks(level, vram_gb, texts[0]),
-            Self::Unreal(_) => unreal_tweaks(level, vram_gb, texts[0]),
+            Self::Unreal(_) => unreal_tweaks(level, vram_gb),
         };
         if let Some(cap) = tune.cap {
             tweaks.extend(self.cap_sections(texts).map(|section| Tweak {
@@ -348,6 +348,10 @@ impl GameId {
         sections_with(text, CAP)
     }
 }
+
+/// A sincronização com a tela, que o modo leve desligava até a 0.5.0. Sem ela, a placa desenha quadros
+/// que a tela nem mostra e fica no máximo o tempo todo.
+pub(crate) const RETIRED: [&str; 2] = ["VSync", "bUseVSync"];
 
 /// O limite de quadros dos jogos da Unreal.
 const CAP: &str = "FrameRateLimit";
@@ -469,7 +473,6 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
         ["0", "3", smallest],
         Rule::SmallerScale,
     ));
-    tweaks.push(tweak("video", "VSync", ["0"; 3], Rule::Set));
     tweaks
 }
 
@@ -540,7 +543,6 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak>
         (PHOENIX, "bEnableRaytracingShadows", "False".to_owned()),
         (PHOENIX, "bEnableRaytracingReflections", "False".to_owned()),
         (PHOENIX, "bEnableRaytracingAO", "False".to_owned()),
-        (PHOENIX, "bUseVSync", "False".to_owned()),
         (
             "RayTracing",
             "r.RayTracing.EnableInGame",
@@ -619,7 +621,7 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak>
 }
 
 /// Só mexe no que o menu do próprio jogo mexe, porque muitos destes jogos são de disputa on-line.
-fn unreal_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
+fn unreal_tweaks(level: Level, vram_gb: Option<u32>) -> Vec<Tweak> {
     // Com memória de sobra na placa, a textura não custa quadros.
     let textures = if vram_gb.is_some_and(|gb| gb >= 6) {
         ["2", "2", "1"]
@@ -663,13 +665,5 @@ fn unreal_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
         value: percent,
         rule,
     });
-    // Cada jogo guarda a sincronização com a tela em uma seção com o nome dele.
-    tweaks.extend(sections_with(text, "bUseVSync").map(|section| Tweak {
-        file: 0,
-        section: section.to_owned(),
-        key: "bUseVSync",
-        value: "False".to_owned(),
-        rule: Rule::Set,
-    }));
     tweaks
 }
