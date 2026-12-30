@@ -60,11 +60,7 @@ const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
 
 function open() {
   const file = openSync(spoken, "a");
-  spawn(program, [], {
-    detached: true,
-    stdio: ["ignore", file, file],
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` },
-  }).unref();
+  spawn(program, [], { detached: true, stdio: ["ignore", file, file] }).unref();
 }
 
 /** Roda `script` dentro da janela do RodaLeve. */
@@ -120,6 +116,11 @@ const server = createServer((request, response) => {
   }
 }).listen(PORT, "127.0.0.1");
 
+// Como administrador, que é o caso no GitHub, o WebView2 só aceita a porta de teste por aqui.
+const policy = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+shell(`New-Item '${policy}' -Force | Out-Null;
+  Set-ItemProperty '${policy}' RodaLeve.exe '--remote-debugging-port=${DEBUG}'`);
+
 try {
   execFileSync(oldInstaller, ["/S"]);
   const before = installed();
@@ -142,9 +143,6 @@ try {
   check(JSON.parse(readFileSync(guard, "utf8")).on, "o vigia continua ligado");
   check(startsWithWindows().includes("--vigia"), "ele continua abrindo com o Windows");
 
-  shell(`Stop-Process -Id ${reopened} -Force`);
-  await sleep(2000);
-  open();
   await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
   // Aqui é o GitHub de verdade.
   await until("procurar de novo", 60, () => click("Procurar atualização"));
@@ -178,4 +176,5 @@ try {
 } finally {
   server.close();
   server.closeAllConnections();
+  shell(`Remove-Item '${policy}'`);
 }
