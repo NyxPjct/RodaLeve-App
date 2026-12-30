@@ -14,7 +14,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 const [oldInstaller, newInstaller, newVersion] = process.argv.slice(2);
 const PORT = 8971;
 const SITE = `http://127.0.0.1:${PORT}`;
-const DEBUG = 9333;
 const REPO = process.env.GITHUB_REPOSITORY;
 const local = process.env.LOCALAPPDATA;
 const program = join(local, "RodaLeve", "RodaLeve.exe");
@@ -49,6 +48,7 @@ async function until(what, seconds, action) {
       const found = await action();
       if (found) return found;
     } catch (error) {
+      if (String(error) !== String(last)) console.log(`${what}: ${error} ${error.cause ?? ""}`);
       last = error;
     }
     await sleep(500);
@@ -65,7 +65,9 @@ function open() {
 
 /** Roda `script` dentro da janela do RodaLeve. */
 async function inWindow(script) {
-  const pages = await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json();
+  // O navegador escolhe uma porta livre e a escreve aqui.
+  const [port] = readFileSync(join(data, "EBWebView", "DevToolsActivePort"), "utf8").split("\n");
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
   const page = pages.find((one) => one.type === "page");
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   try {
@@ -123,7 +125,7 @@ const server = createServer((request, response) => {
 // Como administrador, que é o caso no GitHub, o WebView2 só aceita a porta de teste por aqui.
 const policy = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
 shell(`New-Item '${policy}' -Force | Out-Null;
-  Set-ItemProperty '${policy}' RodaLeve.exe '--remote-debugging-port=${DEBUG}'`);
+  Set-ItemProperty '${policy}' RodaLeve.exe '--remote-debugging-port=0'`);
 
 try {
   execFileSync(oldInstaller, ["/S"]);
