@@ -5,7 +5,7 @@ use serde_json::json;
 use std::fs;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{method, path},
+    matchers::{header, method, path},
 };
 
 const REPO: &str = "alguem/rodaleve";
@@ -58,6 +58,8 @@ impl Hub {
     }
     async fn answer(&self, status: u16, body: serde_json::Value) {
         Mock::given(method("GET"))
+            // O GitHub recusa pedidos sem nome.
+            .and(header("user-agent", "RodaLeve"))
             .and(path(format!("/repos/{REPO}/releases/latest")))
             .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(&self.server)

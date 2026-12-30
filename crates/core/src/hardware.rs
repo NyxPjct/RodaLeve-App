@@ -40,24 +40,33 @@ impl Gpu {
         let has = |lines: &[&str]| lines.iter().any(|line| name.contains(line));
         // Dentro das famílias antigas da AMD, estas eram as boas.
         let strong = has(&["hd 78", "hd 79", "r7 260", "r7 265", "r7 360", "r7 370"]);
-        !strong
-            && has(&[
-                "geforce gt ",
-                "geforce mx",
-                "geforce 2",
-                "radeon hd",
-                "radeon r5",
-                "radeon r7",
-                "quadro k",
-            ])
+        // As boas têm GTX ou RTX antes do número.
+        let plain = name
+            .split_once("geforce ")
+            .is_some_and(|(_, rest)| rest.starts_with(|c: char| c.is_ascii_digit()));
+        plain
+            || !strong
+                && has(&[
+                    "geforce gt ",
+                    "geforce mx",
+                    "radeon hd",
+                    "radeon r5",
+                    "radeon r7",
+                    "radeon 5",
+                    "quadro k",
+                ])
     }
 
     /// Perto ou acima da GTX 1080 Ti e da RX 5700 XT, recomendadas para o Hogwarts Legacy.
     pub fn is_fast(&self) -> bool {
-        let name = self.name.to_lowercase();
-        ["rtx ", "gtx 1080", "rx 57", "rx 6", "rx 7", "rx 9", "arc"]
-            .iter()
-            .any(|line| name.contains(line))
+        let name = self.name.to_lowercase().replace("(tm)", "");
+        let has = |lines: &[&str]| lines.iter().any(|line| name.contains(line));
+        // Nomes novos, força de placa básica.
+        !has(&["rtx 2050", "rtx 3050"])
+            && has(&[
+                "rtx ", "gtx 1080", "rx 5700", "rx 66", "rx 67", "rx 68", "rx 69", "rx 7", "rx 9",
+                "arc a5", "arc a7", "arc b",
+            ])
     }
 }
 

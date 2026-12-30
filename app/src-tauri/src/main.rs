@@ -124,8 +124,17 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
                 };
                 let mut changed = tick.changed;
                 second = second.wrapping_add(1);
-                if second.is_multiple_of(CHECK_WAITING) && engine.is_waiting() {
-                    changed |= engine.settle();
+                // Durante a partida que o vigia acompanha, não há o que procurar.
+                if second.is_multiple_of(CHECK_WAITING)
+                    && engine.is_waiting()
+                    && !engine.guard().is_playing()
+                    && engine.settle()
+                {
+                    changed = true;
+                    // Só estava aberto para isto.
+                    if !commands::is_needed(&engine) && app.webview_windows().is_empty() {
+                        app.exit(0);
+                    }
                 }
                 if light_in == 0 {
                     light_in = CHECK_LIGHT;
@@ -234,10 +243,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("não foi possível abrir o RodaLeve");
     app.run(|app, event| match event {
-        // A janela fechou. Com o vigia ligado, o programa continua perto do relógio.
+        // A janela fechou, mas ainda há trabalho: o programa continua perto do relógio.
         RunEvent::ExitRequested {
             code: None, api, ..
-        } if app.state::<App>().is_guarding() => api.prevent_exit(),
+        } if app.state::<App>().is_needed() => api.prevent_exit(),
         RunEvent::Exit => app.state::<App>().close(),
         _ => {}
     });

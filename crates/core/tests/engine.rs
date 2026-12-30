@@ -728,3 +728,43 @@ fn levels_that_change_nothing_are_skipped() {
         Some(Step::Next(Tune::from(Level::Supernova)))
     );
 }
+
+/// Um jogo aberto não segura o ajuste do outro.
+#[test]
+fn each_game_waits_only_for_itself() {
+    let home = home();
+    home.hogwarts();
+    let games = [
+        (GameId::FiveM, "FiveM_GTAProcess.exe"),
+        (GameId::Hogwarts, "HogwartsLegacy.exe"),
+    ];
+    // Nas duas ordens, porque a lista de jogos não tem uma.
+    for (open, closed) in [(0, 1), (1, 0)] {
+        for (id, exe) in &games {
+            home.engine.install(id, Level::Light).unwrap();
+            home.measure(id, exe, 50.0, Limit::Gpu);
+            home.close_games();
+        }
+        home.open.lock().unwrap().push(games[open].1);
+        home.engine.settle();
+        let level = |at: usize| game(&home, &games[at].0).level;
+        assert_eq!(level(closed), Some(Level::Lighter));
+        assert_eq!(level(open), Some(Level::Light));
+        home.close_games();
+    }
+}
+
+/// O que foi medido em um nível não diz nada sobre outro.
+#[test]
+fn a_measure_from_another_level_does_not_count() {
+    let home = home();
+    home.hogwarts();
+    let (id, exe) = (GameId::Hogwarts, "HogwartsLegacy.exe");
+    home.engine.install(&id, Level::Light).unwrap();
+    home.measure(&id, exe, 40.0, Limit::Gpu);
+    home.close_games();
+    home.engine.install(&id, Level::Lighter).unwrap();
+    home.engine.set_goal(&id, 90).unwrap();
+    assert_eq!(game(&home, &id).aim.step, None);
+    assert!(!home.engine.is_waiting());
+}

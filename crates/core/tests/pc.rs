@@ -160,3 +160,59 @@ fn knows_when_there_are_two_gpus() {
     assert!(!two(&[strong]));
     assert!(!two(&[strong, ("Microsoft Basic Render Driver", 0)]));
 }
+
+/// O número novo no nome não faz uma placa básica virar forte.
+#[test]
+fn knows_which_cards_are_really_fast() {
+    let card = |name: &str| Gpu {
+        name: name.into(),
+        vram_mb: 8192,
+    };
+    for name in [
+        "NVIDIA GeForce GTX 1080 Ti",
+        "NVIDIA GeForce RTX 2060",
+        "NVIDIA GeForce RTX 4060",
+        "AMD Radeon RX 5700 XT",
+        "AMD Radeon RX 6600",
+        "AMD Radeon RX 7600",
+        "AMD Radeon RX 9060 XT",
+        "Intel(R) Arc(TM) A750 Graphics",
+        "Intel(R) Arc(TM) B580 Graphics",
+    ] {
+        assert!(card(name).is_fast(), "{name}");
+    }
+    for name in [
+        "Radeon RX 570 Series",
+        "Radeon RX 580 Series",
+        "AMD Radeon RX 5500 XT",
+        "AMD Radeon RX 6400",
+        "AMD Radeon RX 6500 XT",
+        "Radeon RX 640",
+        "NVIDIA GeForce RTX 2050",
+        "NVIDIA GeForce RTX 3050 Laptop GPU",
+        "Intel(R) Arc(TM) A380 Graphics",
+        "NVIDIA GeForce GTX 1060 6GB",
+    ] {
+        assert!(!card(name).is_fast(), "{name}");
+    }
+}
+
+/// Na GeForce, só as linhas básicas têm o número logo depois do nome.
+#[test]
+fn knows_the_basic_cards_of_old_laptops() {
+    let card = |name: &str| Gpu {
+        name: name.into(),
+        vram_mb: 2048,
+    };
+    for name in [
+        "NVIDIA GeForce 210",
+        "NVIDIA GeForce 920M",
+        "NVIDIA GeForce 940MX",
+        "AMD Radeon(TM) 530",
+    ] {
+        assert!(card(name).is_weak(), "{name}");
+    }
+    for name in ["NVIDIA GeForce GTX 960", "Radeon RX 580 Series"] {
+        assert!(!card(name).is_weak(), "{name}");
+    }
+}

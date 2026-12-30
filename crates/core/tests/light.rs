@@ -591,3 +591,21 @@ fn records_from_the_previous_version_still_work() {
     pc.light.undo(&GameId::FiveM).unwrap();
     assert_eq!(fs::read(&file).unwrap(), before);
 }
+
+/// Quem já simplificou mais os objetos por conta própria não volta atrás.
+#[test]
+fn supernova_keeps_what_was_already_simpler() {
+    let pc = pc();
+    let (_, engine) = pc.hogwarts();
+    fs::write(
+        &engine,
+        "[SystemSettings]\r\nr.StaticMeshLODDistanceScale=5\r\nr.SkeletalMeshLODBias=0\r\n",
+    )
+    .unwrap();
+    pc.light
+        .apply(&GameId::Hogwarts, Level::Supernova, Some(8))
+        .unwrap();
+    let value = |key: &str| ini(&engine, "SystemSettings", key).unwrap();
+    assert_eq!(value("r.StaticMeshLODDistanceScale"), "5");
+    assert_eq!(value("r.SkeletalMeshLODBias"), "1");
+}

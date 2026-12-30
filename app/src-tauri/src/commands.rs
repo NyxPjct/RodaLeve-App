@@ -28,6 +28,11 @@ pub struct App {
     tools: Mutex<()>,
 }
 
+/// O vigia está ligado, ou um ajuste da Supernova espera um jogo fechar.
+pub fn is_needed(engine: &Engine) -> bool {
+    engine.guard().is_on() || engine.is_waiting()
+}
+
 impl App {
     pub fn new(engine: Arc<Engine>, data: PathBuf) -> Self {
         Self {
@@ -38,8 +43,9 @@ impl App {
         }
     }
 
-    pub fn is_guarding(&self) -> bool {
-        self.engine.guard().is_on()
+    /// Ainda há trabalho com a janela fechada?
+    pub fn is_needed(&self) -> bool {
+        is_needed(&self.engine)
     }
 
     /// Solta tudo o que o vigia segura, e nada mais é segurado.
