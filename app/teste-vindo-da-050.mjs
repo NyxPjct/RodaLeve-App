@@ -3,6 +3,7 @@
 //
 //   node teste-vindo-da-050.mjs <instalador da 0.5.0> <instalador novo> <versão nova>
 import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   check, click, close, inWindow, installed, open, powerPlan, program, readExam, run, say, shell, startsWithWindows, text,
   turnOn, uninstall, until,
@@ -25,6 +26,7 @@ await run(async () => {
   check(installed() === "0.5.0", "a 0.5.0 publicada instalou");
   // Na primeira vez, o WebView2 ainda está se preparando e às vezes não responde ao teste.
   open();
+  await sleep(20_000);
   await close();
   open();
   await turnOn();
