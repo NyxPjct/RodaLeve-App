@@ -1,0 +1,181 @@
+// Usa o RodaLeve como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
+// "Atualizar agora", confere se a nova abriu sozinha, desfaz tudo e desinstala.
+//
+//   node teste-windows.mjs <instalador velho> <instalador novo> <versão nova>
+//
+// O instalador velho precisa ter sido montado com GITHUB_API_URL e GITHUB_SERVER_URL iguais a SITE.
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const [oldInstaller, newInstaller, newVersion] = process.argv.slice(2);
+const PORT = 8971;
+const SITE = `http://127.0.0.1:${PORT}`;
+const DEBUG = 9333;
+const REPO = process.env.GITHUB_REPOSITORY;
+const local = process.env.LOCALAPPDATA;
+const program = join(local, "RodaLeve", "RodaLeve.exe");
+const data = join(local, "io.github.rodaleve");
+const guard = join(data, "jogos", "vigia.json");
+
+// Os avisos aparecem na página da conferência, sem precisar abrir o diário.
+const say = (text) => console.log(`::notice::${text}`);
+const shell = (command) =>
+  execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
+const installed = () => shell(`(Get-Item '${program}').VersionInfo.ProductVersion`);
+/** Os RodaLeve abertos, sem contar o segundo programa, que só solta o que ficou seguro. */
+const running = () =>
+  shell(
+    `@(Get-CimInstance Win32_Process -Filter "Name='RodaLeve.exe'" | Where-Object CommandLine -NotMatch '--solta').ProcessId -join ' '`,
+  )
+    .split(" ")
+    .filter(Boolean);
+const startsWithWindows = () =>
+  shell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').RodaLeve`);
+
+function check(ok, text) {
+  if (!ok) throw new Error(text);
+  say(`ok: ${text}`);
+}
+
+async function until(what, seconds, action) {
+  const end = Date.now() + seconds * 1000;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const found = await action();
+      if (found) return found;
+    } catch (error) {
+      last = error;
+    }
+    await sleep(500);
+  }
+  throw new Error(`Não aconteceu em ${seconds} s: ${what}. ${last ?? ""}`);
+}
+
+const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
+
+function open() {
+  const file = openSync(spoken, "a");
+  spawn(program, [], {
+    detached: true,
+    stdio: ["ignore", file, file],
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` },
+  }).unref();
+}
+
+/** Roda `script` dentro da janela do RodaLeve. */
+async function inWindow(script) {
+  const pages = await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json();
+  const page = pages.find((one) => one.type === "page");
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  try {
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error("a janela não respondeu"));
+    });
+    const answer = new Promise((resolve) => (socket.onmessage = (event) => resolve(JSON.parse(event.data))));
+    socket.send(
+      JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, returnByValue: true } }),
+    );
+    return (await answer).result.result.value;
+  } finally {
+    socket.close();
+  }
+}
+const text = () => inWindow("document.body.innerText");
+const click = (name) =>
+  inWindow(`(() => {
+    const button = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === ${JSON.stringify(name)});
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  })()`);
+
+const installer = readFileSync(newInstaller);
+const server = createServer((request, response) => {
+  if (request.url === `/repos/${REPO}/releases/latest`) {
+    response.end(
+      JSON.stringify({
+        tag_name: `v${newVersion}`,
+        body: "- Teste",
+        assets: [
+          {
+            name: "RodaLeve-instalador.exe",
+            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/RodaLeve-instalador.exe`,
+            digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
+          },
+        ],
+      }),
+    );
+  } else if (request.url.endsWith("/RodaLeve-instalador.exe")) {
+    response.setHeader("content-length", installer.length);
+    response.end(installer);
+  } else {
+    response.statusCode = 404;
+    response.end();
+  }
+}).listen(PORT, "127.0.0.1");
+
+try {
+  execFileSync(oldInstaller, ["/S"]);
+  const before = installed();
+  check(before !== newVersion, `a versão velha instalou (${before})`);
+  mkdirSync(join(data, "jogos"), { recursive: true });
+  writeFileSync(guard, '{"on":true,"auto_light":true}');
+
+  open();
+  await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
+  say(`ok: a janela abriu e avisou da versão ${newVersion}`);
+  const old = running();
+  check(old.length === 1, "um RodaLeve aberto");
+  await until("o botão responder", 30, () => click("Atualizar agora"));
+
+  await until("a versão nova ficar no lugar da velha", 120, () => installed() === newVersion);
+  const reopened = await until("o RodaLeve abrir de novo", 60, () => running().find((id) => !old.includes(id)));
+  say(`ok: atualizou para ${newVersion} e abriu de novo sozinho`);
+  await sleep(5000);
+  check(running().includes(reopened), "ele continua aberto depois de atualizar");
+  check(JSON.parse(readFileSync(guard, "utf8")).on, "o vigia continua ligado");
+  check(startsWithWindows().includes("--vigia"), "ele continua abrindo com o Windows");
+
+  shell(`Stop-Process -Id ${reopened} -Force`);
+  await sleep(2000);
+  open();
+  await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
+  // Aqui é o GitHub de verdade.
+  await until("procurar de novo", 60, () => click("Procurar atualização"));
+  const answer = await until("o GitHub responder", 60, async () =>
+    (await text()).match(/Você já está na versão mais nova\.|Versão \S+ pronta|Não consegui procurar.*/)?.[0],
+  );
+  check(!answer.startsWith("Não"), `o GitHub de verdade respondeu: ${answer}`);
+  await until("o exame terminar", 90, async () => (await text()).includes("Examinar de novo"));
+  const exam = await inWindow(
+    `[...document.querySelectorAll(".parts li")].map((li) => li.innerText.replace(/\\s+/g, " ")).join(" | ")`,
+  );
+  say(`exame deste Windows: ${exam}`);
+
+  execFileSync(program, ["--desfaz"]);
+  say("ok: desfazer terminou sem erro");
+  shell("Stop-Process -Name RodaLeve -Force -ErrorAction SilentlyContinue");
+  await sleep(2000);
+  execFileSync(join(local, "RodaLeve", "uninstall.exe"), ["/S"]);
+  // O desinstalador continua em uma cópia dele mesmo.
+  await until("o programa sair do PC", 60, () => !existsSync(program));
+  check(!startsWithWindows(), "nada mais abre com o Windows");
+} catch (error) {
+  const read = (path) => (existsSync(path) ? readFileSync(path, "utf8").slice(-1500) : "(não existe)");
+  const seen = shell(
+    `Get-CimInstance Win32_Process | Where-Object Name -Match 'RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
+  );
+  const windows = shell("Get-Process RodaLeve -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }");
+  console.log(`Diário: ${read(join(data, "rodaleve.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
+  console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}`);
+  process.exitCode = 1;
+} finally {
+  server.close();
+  server.closeAllConnections();
+}

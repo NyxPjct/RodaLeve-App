@@ -1,0 +1,33 @@
+# Novidades do RodaLeve
+
+O texto de cada versão aparece dentro do app, em **O que mudou**.
+
+## 0.5.0 (2026-12-30)
+
+- O RodaLeve se atualiza por dentro: ele avisa quando sai versão nova, e você clica em Atualizar agora.
+- Supernova 5000 com meta de FPS: você escolhe a meta e mede. Ela descobre quem segura o jogo, escolhe o ajuste e coloca quando o jogo fecha, até onde ele deixa.
+- Nível novo, o Supernova, mais leve que "O mais leve", no Hogwarts Legacy e nos jogos feitos na Unreal.
+- Quando sobra FPS, a Supernova liga o limite de quadros do próprio jogo, para o ritmo não ficar subindo e descendo.
+- Kaibam 777 também segura a loja que abriu o jogo e, com a memória quase cheia, tira dela o que os outros programas não estão usando.
+- Correção: a RX 570 e outras placas básicas eram tratadas como fortes, e o nível indicado saía errado.
+- Correção: um programa que fechava no meio do jogo ficava preso na lista do vigia até reiniciar o PC.
+
+## 0.4.0 (2026-12-30)
+
+- Supernova 5000 e Kaibam 777, a placa de vídeo e o processador virtuais, em cima das peças de verdade.
+- Se o RodaLeve cair no meio do jogo, um segundo programa solta tudo.
+- Em PC com duas placas de vídeo, os jogos abrem na mais forte.
+
+## 0.3.0 (2026-12-29)
+
+- Vigia dos jogos: percebe que um jogo abriu, dá a força do PC a ele e segura o resto.
+- Modo leve automático, também nos jogos feitos na Unreal.
+- Guia para a RX 580 e as placas da mesma família.
+
+## 0.2.0 (2026-12-28)
+
+- Modo Monstro: exame do PC peça por peça e ajustes do Windows com um clique, com desfazer.
+
+## 0.1.0 (2026-12-28)
+
+- Modo leve no FiveM, no GTA V e no Hogwarts Legacy, medidor de FPS e ampliador de imagem.

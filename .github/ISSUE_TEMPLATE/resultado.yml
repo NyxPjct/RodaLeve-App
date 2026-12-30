@@ -1,0 +1,32 @@
+name: Testei no meu PC
+description: Conte quanto FPS você ganhou ou perdeu
+labels: [teste]
+body:
+  - type: input
+    id: jogo
+    attributes:
+      label: Jogo e servidor
+    validations:
+      required: true
+  - type: textarea
+    id: pc
+    attributes:
+      label: Seu PC
+      description: Placa de vídeo, processador e memória.
+    validations:
+      required: true
+  - type: textarea
+    id: medidas
+    attributes:
+      label: Medições
+      description: Média e piores momentos, antes e depois, no mesmo lugar do mapa. Diga também o nível.
+      placeholder: |
+        Sem o modo leve: 41 em média, 22 nas travadas
+        Mais leve: 58 em média, 39 nas travadas
+    validations:
+      required: true
+  - type: textarea
+    id: resto
+    attributes:
+      label: Mais alguma coisa?
+      description: O que ficou bom, o que ficou feio, o que travou.
