@@ -200,9 +200,11 @@ fn errors(facts: &Facts) -> Part {
         );
     }
     if count(Kind::Power) > 0 {
-        advice.push(
-            "Desligar de repente pode ser a fonte, um cabo mal encaixado, calor ou o botão do gabinete. Confira nessa ordem.",
-        );
+        advice.push(if facts.plugged_in.is_some() {
+            "Notebook que desliga de repente pode ser calor, carregador fraco, bateria gasta ou o botão de ligar apertado. Confira nessa ordem."
+        } else {
+            "Desligar de repente pode ser a fonte, um cabo mal encaixado, calor ou o botão do gabinete. Confira nessa ordem."
+        });
     }
     if count(Kind::Device) > 0 {
         advice.push("Ligue o aparelho direto no PC, sem extensão, e troque de entrada USB.");
@@ -346,10 +348,11 @@ fn memory(pc: &Pc, facts: &Facts) -> Part {
             "Com outro pente igual, a memória trabalha em dupla e o jogo trava menos.".to_owned(),
         );
     }
-    // Folga para arredondamentos, como 2133 e 2134.
-    if let Some(stick) = sticks
-        .iter()
-        .find(|s| s.configured > 0 && s.speed > s.configured + 50)
+    // A BIOS de notebook quase nunca deixa mudar isto. Folga para arredondamentos, como 2133 e 2134.
+    if facts.plugged_in.is_none()
+        && let Some(stick) = sticks
+            .iter()
+            .find(|s| s.configured > 0 && s.speed > s.configured + 50)
     {
         advice.push(format!(
             "Ela aguenta {} MHz. Ligue o XMP (ou DOCP) na BIOS da placa-mãe.",

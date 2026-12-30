@@ -164,3 +164,33 @@ fn the_exam_says_what_the_errors_point_to() {
         "{found}"
     );
 }
+
+/// Notebook não tem fonte por dentro nem gabinete, e abrir um para mexer em cabo pode estragar.
+#[test]
+fn a_laptop_that_turned_off_gets_laptop_advice() {
+    let advice = |plugged_in| {
+        let pc = Pc {
+            ram_mb: 16_300,
+            cpu: "Intel(R) Core(TM) i7-8750H".into(),
+            threads: 12,
+            gpus: Vec::new(),
+        };
+        let facts = Facts {
+            events: events(&[(Kind::Power, None)]),
+            plugged_in,
+            ..Facts::default()
+        };
+        let parts = examine(&pc, &facts);
+        let part = parts.into_iter().find(|p| p.id == "errors").unwrap();
+        part.advice.unwrap()
+    };
+    let laptop = advice(Some(true));
+    for word in ["calor", "carregador", "bateria"] {
+        assert!(laptop.contains(word), "{laptop}");
+    }
+    assert!(
+        !laptop.contains("gabinete") && !laptop.contains("fonte"),
+        "{laptop}"
+    );
+    assert!(advice(None).contains("gabinete"));
+}

@@ -57,6 +57,8 @@
 
   /** As placas da família da RX 580, que aceitam os mesmos ajustes. */
   let card = $derived(/\bRX ?(4[678]0|5[789]0)\b/i.exec(view.pc?.gpu ?? "")?.[0]);
+  /** Só notebook tem a parte da energia no exame. */
+  let laptop = $derived(exam ? exam.parts.some((p) => p.id === "power") : null);
   let some = $derived(wanted.tunings.length + wanted.games.length > 0);
 
   const links: Record<Link, string> = {
@@ -232,7 +234,7 @@
   </section>
 {/if}
 
-{#if card}<Card {card} />{/if}
+{#if card}<Card {card} {laptop} two={view.pc?.two_gpus ?? false} />{/if}
 
 <section aria-labelledby="tunings">
   <h3 id="tunings">O que o Modo Monstro liga</h3>

@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versão do RodaLeve
       description: Aparece no canto de baixo, à esquerda.
-      placeholder: "0.5.1"
+      placeholder: "0.5.2"
     validations:
       required: true
   - type: input

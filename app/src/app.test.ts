@@ -204,6 +204,50 @@ test("os cuidados com a placa só aparecem para quem tem a família da RX 580", 
   expect(screen.queryByText(/^Cuidados com a/)).toBeNull();
 });
 
+/** Os títulos dos cuidados com a RX 580, com este exame. */
+async function careWith(parts: Exam["parts"], two_gpus = false) {
+  const view = viewWith();
+  answers.view = () => ({ ...view, pc: { ...view.pc!, gpu: "Radeon RX 580 Series", two_gpus } });
+  answers.exam = () => ({ ...exam, parts });
+  const { unmount } = render(App);
+  await screen.findByRole("list", { name: "Peças do PC" });
+  const list = screen.getByRole("list", { name: "Cuidados com a RX 580" });
+  const steps = within(list).getAllByRole("heading").map((one) => one.textContent);
+  const text = list.textContent;
+  unmount();
+  return { steps, text };
+}
+
+test("em notebook, os cuidados com a placa falam de tomada e ventilação, e não de fonte e cabos", async () => {
+  const battery = { id: "power", name: "Energia", state: "good", found: "Notebook na tomada.", advice: null, link: null } as const;
+  const laptop = await careWith([...exam.parts, battery], true);
+  expect(laptop.steps).toEqual([
+    "Volte a placa ao ajuste de fábrica",
+    "Limite os quadros à sua tela",
+    "Deixe o notebook respirar",
+    "Jogue na tomada",
+    "Confira se o jogo abriu nela",
+  ]);
+  expect(laptop.text).toMatch(/técnico/);
+  expect(laptop.text).not.toMatch(/fonte|cabo de energia|gabinete/);
+  const single = await careWith([...exam.parts, battery]);
+  expect(single.steps).not.toContain("Confira se o jogo abriu nela");
+  const desktop = await careWith(exam.parts, true);
+  expect(desktop.steps).toContain("Confira a fonte e os cabos");
+  expect(desktop.steps).not.toContain("Jogue na tomada");
+});
+
+test("sem saber se é notebook, não manda mexer em fonte nem em cabo", async () => {
+  const view = viewWith();
+  answers.view = () => ({ ...view, pc: { ...view.pc!, gpu: "Radeon RX 580 Series" } });
+  answers.exam = () => null;
+  render(App);
+  await screen.findByText(/Não consegui examinar este PC/);
+  expect(screen.getByRole("heading", { name: "Limite os quadros à sua tela" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Confira a fonte e os cabos" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Jogue na tomada" })).toBeNull();
+});
+
 test("mostra um jogo da Unreal achado sozinho", async () => {
   const view = viewWith();
   answers.view = () => ({ ...view, games: [...view.games, { ...base, id: "unreal:Pal", name: "Palworld" }] });

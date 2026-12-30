@@ -2,6 +2,12 @@
 
 O texto de cada versão aparece dentro do app, em **O que mudou**.
 
+## 0.5.2 (2026-12-30)
+
+- O guia da RX 580 reconhece notebook e mostra os passos certos para ele: ventilação, tomada e carregador, sem mandar mexer em fonte nem em cabo.
+- Em notebook com duas placas, o guia ensina a conferir se o jogo abriu na RX 580.
+- O exame também muda em notebook: o que olhar quando ele desliga de repente, e sem mandar ligar o XMP, que a BIOS dele quase nunca tem.
+
 ## 0.5.1 (2026-12-30)
 
 Conserto para quem teve jogo fechando depois de muito tempo, placa de vídeo travando ou aparelho desconectando. Tudo o que podia forçar a placa, a fonte ou os aparelhos saiu. O que o RodaLeve tinha ligado é desfeito sozinho quando ele abre.

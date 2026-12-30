@@ -109,6 +109,11 @@ fn single_stick_and_slow_memory() {
     assert_eq!(memory.state, State::Improve);
     assert!(memory.advice.unwrap().contains("XMP"));
 
+    // A BIOS de notebook quase nunca tem isso. Não adianta mandar a pessoa procurar.
+    facts.plugged_in = Some(true);
+    let memory = part(&rx580(), &facts, "memory");
+    assert_eq!((memory.state, memory.advice), (State::Good, None));
+
     let mut pc = rx580();
     pc.ram_mb = 8_100;
     assert_eq!(part(&pc, &healthy(), "memory").state, State::Improve);
