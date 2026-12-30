@@ -254,29 +254,49 @@ fn delays() -> Vec<u128> {
     all
 }
 
+fn class(of: HANDLE, class: u32) {
+    // SAFETY: o programa e nosso e continua aberto.
+    unsafe { SetPriorityClass(of, PROCESS_CREATION_FLAGS(class)) }.unwrap();
+}
+
+/// Processador que o programa ja gastou, em ms.
+fn spent(of: HANDLE) -> u64 {
+    use windows::Win32::{Foundation::FILETIME, System::Threading::GetProcessTimes};
+    let [mut a, mut b, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: as estruturas vivem durante a chamada.
+    unsafe { GetProcessTimes(of, &mut a, &mut b, &mut kernel, &mut user) }.unwrap();
+    let n = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    (n(kernel) + n(user)) / 10_000
+}
+
 #[test]
 fn a_heavy_game_does_not_starve_the_devices() {
-    for round in 0..4 {
-        for class in [0x20_u32, ABOVE] {
+    const NORMAL: u32 = 0x20;
+    // SAFETY: devolve o proprio programa.
+    let me = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
+    class(me, NORMAL);
+    let cores = std::thread::available_parallelism().unwrap().get() as u64;
+    for round in 0..5 {
+        for of_game in [NORMAL, ABOVE] {
             let mut game = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "burns_every_core"])
                 .env("RODALEVE_JOGO", "1")
                 .stdout(std::process::Stdio::null())
                 .spawn()
                 .unwrap();
-            // SAFETY: o programa e nosso e continua aberto.
-            unsafe {
-                SetPriorityClass(HANDLE(game.as_raw_handle()), PROCESS_CREATION_FLAGS(class))
-            }
-            .unwrap();
+            let handle = HANDLE(game.as_raw_handle());
+            class(handle, of_game);
             wait();
+            let (start, before) = (std::time::Instant::now(), spent(handle));
             let mut all = delays();
+            let took = start.elapsed().as_millis() as u64;
+            let used = (spent(handle) - before) * 100 / (took * cores);
             let _ = game.kill();
             let _ = game.wait();
             wait();
             all.sort_unstable();
             println!(
-                "MEDIDA rodada={round} classe={class:#x} acordou={} pior={}ms acima_de_100ms={}",
+                "MEDIDA rodada={round} jogo={of_game:#x} nucleos={cores} uso={used}% durou={took}ms acordou={} pior={}ms acima_de_100ms={}",
                 all.len(),
                 all.last().unwrap(),
                 all.iter().filter(|ms| **ms > 100).count()
