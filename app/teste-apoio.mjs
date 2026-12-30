@@ -52,8 +52,9 @@ export function open() {
   spawn(program, [], { detached: true, stdio: ["ignore", file, file] }).unref();
 }
 
+/** Fecha o que estiver aberto. Não haver nada para fechar não é um erro. */
 export async function close() {
-  shell("Stop-Process -Name RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue");
+  shell("Stop-Process -Name RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue; exit 0");
   await sleep(3000);
 }
 
@@ -108,8 +109,7 @@ export async function readExam() {
 
 /** Desinstala e espera o programa sair do PC. */
 export async function uninstall() {
-  shell("Stop-Process -Name RodaLeve -Force -ErrorAction SilentlyContinue");
-  await sleep(2000);
+  await close();
   execFileSync(join(local, "RodaLeve", "uninstall.exe"), ["/S"]);
   // O desinstalador continua em uma cópia dele mesmo.
   await until("o programa sair do PC", 60, () => !existsSync(program));
@@ -129,7 +129,9 @@ export async function run(test) {
     const seen = shell(
       `Get-CimInstance Win32_Process | Where-Object Name -Match 'RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
     );
-    const windows = shell("Get-Process RodaLeve -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }");
+    const windows = shell(
+      "Get-Process RodaLeve -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }; exit 0",
+    );
     console.log(`Diário: ${read(join(data, "rodaleve.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
     console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}`);
     process.exitCode = 1;
