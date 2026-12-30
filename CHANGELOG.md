@@ -10,6 +10,7 @@ O texto de cada versão aparece dentro do app, em **O que mudou**.
 - Quando sobra FPS, a Supernova liga o limite de quadros do próprio jogo, para o ritmo não ficar subindo e descendo.
 - Kaibam 777 também segura a loja que abriu o jogo e, com a memória quase cheia, tira dela o que os outros programas não estão usando.
 - Correção: a RX 570 e outras placas básicas eram tratadas como fortes, e o nível indicado saía errado.
+- Correção: um programa que fechava no meio do jogo ficava preso na lista do vigia até reiniciar o PC.
 
 ## 0.4.0 (2026-12-30)
 

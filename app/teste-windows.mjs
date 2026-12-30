@@ -6,7 +6,7 @@
 // O instalador velho precisa ter sido montado com GITHUB_API_URL e GITHUB_SERVER_URL iguais a SITE.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -56,10 +56,13 @@ async function until(what, seconds, action) {
   throw new Error(`Não aconteceu em ${seconds} s: ${what}. ${last ?? ""}`);
 }
 
+const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
+
 function open() {
+  const file = openSync(spoken, "a");
   spawn(program, [], {
     detached: true,
-    stdio: "ignore",
+    stdio: ["ignore", file, file],
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` },
   }).unref();
 }
@@ -164,9 +167,13 @@ try {
   await until("o programa sair do PC", 60, () => !existsSync(program));
   check(!startsWithWindows(), "nada mais abre com o Windows");
 } catch (error) {
-  const log = join(data, "rodaleve.log");
-  const diary = existsSync(log) ? readFileSync(log, "utf8").slice(-1500).replace(/\r?\n/g, "%0A") : "sem diário";
-  console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}%0ADiário: ${diary}`);
+  const read = (path) => (existsSync(path) ? readFileSync(path, "utf8").slice(-1500) : "(não existe)");
+  const seen = shell(
+    `Get-CimInstance Win32_Process | Where-Object Name -Match 'RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
+  );
+  const windows = shell("Get-Process RodaLeve -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }");
+  console.log(`Diário: ${read(join(data, "rodaleve.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
+  console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}`);
   process.exitCode = 1;
 } finally {
   server.close();

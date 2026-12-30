@@ -43,27 +43,49 @@ jobs:
       # O RodaLeve procura exatamente este nome quando se atualiza.
       - run: mv target/release/bundle/nsis/*-setup.exe RodaLeve-instalador.exe
         shell: bash
-      # Uma versão velha, que procura a nova neste mesmo PC, se atualiza com um clique.
-      - run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          sed -i '0,/^version = .*/s//version = "0.0.1"/' Cargo.toml
-          (cd app && npx tauri build)
-          node app/teste-windows.mjs target/release/bundle/nsis/RodaLeve_0.0.1_x64-setup.exe RodaLeve-instalador.exe "$version"
-        shell: bash
-        timeout-minutes: 25
-        env:
-          GITHUB_API_URL: http://127.0.0.1:8971
-          GITHUB_SERVER_URL: http://127.0.0.1:8971
       - uses: actions/upload-artifact@v7
         with:
           name: RodaLeve-instalador
           path: RodaLeve-instalador.exe
           if-no-files-found: error
+      # Uma versão velha, que procura a nova no próprio PC.
+      - run: |
+          sed -i '0,/^version = .*/s//version = "0.0.1"/' Cargo.toml
+          cd app && npx tauri build
+          mv ../target/release/bundle/nsis/RodaLeve_0.0.1_x64-setup.exe ../versao-velha.exe
+        shell: bash
+        env:
+          GITHUB_API_URL: http://127.0.0.1:8971
+          GITHUB_SERVER_URL: http://127.0.0.1:8971
+      - uses: actions/upload-artifact@v7
+        with:
+          name: versao-velha
+          path: versao-velha.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  # Instala a velha, clica em "Atualizar agora" e confere a nova.
+  atualizacao:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          node app/teste-windows.mjs versao-velha.exe RodaLeve-instalador.exe "$version"
+        shell: bash
 
   # Uma versão nova no Cargo.toml, já na main, vira uma versão publicada.
   publicar:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [testes, instalador]
+    needs: [testes, atualizacao]
     runs-on: ubuntu-latest
     concurrency: publicar
     permissions:
