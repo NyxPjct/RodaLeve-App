@@ -14,5 +14,6 @@ pub mod light;
 pub mod monster;
 pub mod process;
 pub mod system;
+pub mod update;
 pub mod upscale;
 pub mod verdict;

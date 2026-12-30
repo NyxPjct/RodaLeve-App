@@ -57,11 +57,13 @@ pub enum DownloadError {
     Disk(#[from] io::Error),
 }
 
-/// Usa o `ring`, que compila no Windows sem ferramentas extras.
+/// Usa o `ring`, que compila no Windows sem ferramentas extras. Desiste de uma internet parada.
 #[allow(deprecated)]
-fn http_client() -> reqwest::ClientBuilder {
+pub(crate) fn http_client() -> reqwest::ClientBuilder {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
 }
 
 fn hash(bytes: &[u8]) -> String {
@@ -84,8 +86,6 @@ async fn fetch(
     progress: &impl Fn(u64, Option<u64>),
 ) -> Result<Vec<u8>, DownloadError> {
     let mut response = http_client()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(30))
         .build()?
         .get(&package.url)
         .send()

@@ -180,6 +180,8 @@ fn main() {
                 }
                 std::process::exit(i32::from(!problems.is_empty()));
             }
+            // O instalador desta versão já fez o trabalho dele. Se ainda estiver aberto, fica para a próxima.
+            let _ = std::fs::remove_dir_all(data.join(commands::UPDATE));
             app.manage(App::new(Arc::clone(&engine), data));
             let hidden = std::env::args().any(|argument| argument == HIDDEN);
             if hidden && !engine.guard().is_on() {
@@ -215,6 +217,9 @@ fn main() {
             commands::open_link,
             commands::open_amd,
             commands::open_upscaler,
+            commands::version,
+            commands::find_update,
+            commands::update,
         ])
         .build(tauri::generate_context!())
         .expect("não foi possível abrir o RodaLeve");

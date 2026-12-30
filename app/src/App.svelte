@@ -4,6 +4,7 @@
   import { levelName, onGuard, view as load, type GameId, type Job, type View } from "./api";
   import GamePage from "./Game.svelte";
   import MonsterPage from "./Monster.svelte";
+  import Update from "./Update.svelte";
   import Upscaler from "./Upscaler.svelte";
 
   let view = $state<View | null>(null);
@@ -70,14 +71,17 @@
         </button>
       </li>
     </ul>
-    {#if pc}
-      <p class="pc">
-        Seu PC: {pc.gpu ?? "placa de vídeo não reconhecida"}{pc.vram_gb ? ` de ${pc.vram_gb} GB` : ""},
-        {pc.ram_gb} GB de memória, {pc.cpu}
-      </p>
-    {:else if view}
-      <p class="pc">Não consegui analisar este PC. O modo leve funciona mesmo assim.</p>
-    {/if}
+    <div class="foot">
+      <Update />
+      {#if pc}
+        <p class="pc">
+          Seu PC: {pc.gpu ?? "placa de vídeo não reconhecida"}{pc.vram_gb ? ` de ${pc.vram_gb} GB` : ""},
+          {pc.ram_gb} GB de memória, {pc.cpu}
+        </p>
+      {:else if view}
+        <p class="pc">Não consegui analisar este PC. O modo leve funciona mesmo assim.</p>
+      {/if}
+    </div>
   </nav>
 
   <main>
@@ -138,9 +142,13 @@
   nav button[aria-current] {
     background: var(--folha);
   }
-  .pc {
+  .foot {
+    display: grid;
+    gap: 1rem;
     margin-top: auto;
     padding-inline: 0.75rem;
+  }
+  .pc {
     font-size: 0.9375rem;
     line-height: 1.4;
     color: var(--fraco);

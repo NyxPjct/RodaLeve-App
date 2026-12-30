@@ -40,7 +40,14 @@ const viewWith = (fivem: Partial<Game> = {}): View => ({
 
 let answers: Record<string, () => unknown>;
 beforeEach(() => {
-  answers = { view: () => viewWith(), monster: () => monsterWith(), exam: () => exam, guard: () => guardWith() };
+  answers = {
+    view: () => viewWith(),
+    monster: () => monsterWith(),
+    exam: () => exam,
+    guard: () => guardWith(),
+    version: () => "0.5.0",
+    find_update: () => null,
+  };
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => answers[command]?.());
 });
@@ -504,4 +511,45 @@ test("notebook com duas placas e processador pequeno", async () => {
   expect(kaibam.getByText("Desligado. Ligue o vigia")).toBeVisible();
   expect(kaibam.getByText(/São só 2 núcleos, poucos para separar/)).toBeVisible();
   expect(screen.getByRole("link", { name: /^Processador:/ })).toBeVisible();
+});
+
+test("avisa da versão nova e atualiza por dentro do app", async () => {
+  let finish!: () => void;
+  answers.find_update = () => ({ version: "0.6.0", notes: "- Mais rápido no FiveM" });
+  answers.update = () => new Promise<void>((resolve) => (finish = resolve));
+  render(App);
+  expect(await screen.findByText("Versão 0.6.0 pronta")).toBeVisible();
+  expect(screen.getByText(/Mais rápido no FiveM/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Atualizar agora" }));
+  expect(calls("update")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Baixando…" })).toBeDisabled();
+  listeners.get("download")!.forEach((then) => then({ payload: { done: 50, total: 200 } }));
+  expect(await screen.findByRole("progressbar")).toHaveAttribute("value", "50");
+  finish();
+  expect(await screen.findByText(/fecha e abre de novo sozinho/)).toBeVisible();
+});
+
+test("procura versão nova quando a pessoa pede", async () => {
+  render(App);
+  expect(await screen.findByText("Versão 0.5.0")).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Procurar atualização" }));
+  expect(await screen.findByText("Você já está na versão mais nova.")).toBeVisible();
+});
+
+test("sem internet, só reclama se a pessoa pediu", async () => {
+  answers.find_update = () => Promise.reject("Não consegui procurar versão nova.");
+  render(App);
+  const search = await screen.findByRole("button", { name: "Procurar atualização" });
+  expect(screen.queryByText(/Não consegui procurar/)).toBeNull();
+  await userEvent.click(search);
+  expect(await screen.findByText("Não consegui procurar versão nova.")).toBeVisible();
+});
+
+test("a atualização que falha explica e deixa tentar de novo", async () => {
+  answers.find_update = () => ({ version: "0.6.0", notes: "" });
+  answers.update = () => Promise.reject("Feche o jogo antes de atualizar.");
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: "Atualizar agora" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Feche o jogo antes de atualizar.");
+  expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeEnabled();
 });

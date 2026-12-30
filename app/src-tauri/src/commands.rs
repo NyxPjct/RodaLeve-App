@@ -9,6 +9,7 @@ use rodaleve_core::{
     guard::{Care, Guard, GuardView},
     light::LightError,
     monster::MonsterView,
+    update::{self, News, Source},
     upscale,
 };
 use serde::Serialize;
@@ -70,19 +71,26 @@ impl App {
     }
 
     async fn tool(&self, app: &AppHandle, package: Package, folder: &str) -> Reply<PathBuf> {
-        #[derive(Clone, Serialize)]
-        struct Progress {
-            done: u64,
-            total: Option<u64>,
-        }
-        let send = |done, total| {
-            let _ = app.emit("download", Progress { done, total });
-        };
-        download::ensure(&package, &self.data.join(folder), send)
+        download::ensure(&package, &self.data.join(folder), progress(app))
             .await
             .map_err(message)
     }
 }
+
+/// Conta para a tela quanto já baixou.
+fn progress(app: &AppHandle) -> impl Fn(u64, Option<u64>) + '_ {
+    #[derive(Clone, Serialize)]
+    struct Progress {
+        done: u64,
+        total: Option<u64>,
+    }
+    move |done, total| {
+        let _ = app.emit("download", Progress { done, total });
+    }
+}
+
+/// Pasta do instalador da versão nova, dentro da pasta do RodaLeve.
+pub const UPDATE: &str = "atualizacao";
 
 fn message(error: impl std::error::Error) -> String {
     tracing::warn!("{error:?}");
@@ -263,4 +271,46 @@ pub async fn open_upscaler(app: AppHandle, state: State<'_, App>) -> Reply<()> {
         .spawn()
         .map(drop)
         .map_err(message)
+}
+
+/// A versão instalada.
+#[tauri::command]
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// `None`: esta já é a mais nova.
+#[tauri::command]
+pub async fn find_update() -> Reply<Option<News>> {
+    let source = Source::built_in().ok_or(
+        "Esta cópia foi montada fora do repositório, então não sabe onde procurar versão nova.",
+    )?;
+    update::newer(&source, version()).await.map_err(message)
+}
+
+/// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o RodaLeve de novo.
+#[tauri::command]
+pub async fn update(app: AppHandle, state: State<'_, App>) -> Reply<()> {
+    let _tools = state.tools.lock().await;
+    let news = find_update()
+        .await?
+        .ok_or("O RodaLeve já está na versão mais nova.")?;
+    let folder = state.data.join(UPDATE);
+    let installer = news
+        .download(&folder, progress(&app))
+        .await
+        .map_err(message)?;
+    // Espera terminar uma mudança que esteja no meio.
+    let _busy = state.changing.lock().await;
+    if state.engine.guard().is_playing() {
+        return Err("Feche o jogo antes de atualizar.".to_owned());
+    }
+    Command::new(&installer)
+        // Só uma barra de progresso; mantém os ajustes e os atalhos; abre de novo no fim.
+        .args(["/P", "/UPDATE", "/NS", "/R"])
+        .current_dir(&folder)
+        .spawn()
+        .map_err(message)?;
+    app.exit(0);
+    Ok(())
 }

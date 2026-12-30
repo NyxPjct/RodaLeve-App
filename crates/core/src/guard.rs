@@ -927,6 +927,11 @@ impl Guard {
         self.lock().config.on
     }
 
+    /// Há um jogo aberto, na frente ou não?
+    pub fn is_playing(&self) -> bool {
+        self.lock().session.is_some()
+    }
+
     pub fn is_auto_light(&self) -> bool {
         let state = self.lock();
         state.config.on && state.config.auto_light

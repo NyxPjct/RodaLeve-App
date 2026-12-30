@@ -69,6 +69,13 @@ export type Guard = {
 /** Uma medição ou mudança em andamento em um jogo, e o que deu errado na última. */
 export type Job = { what: "install" | "undo" | "measure" | null; error: string };
 
+/** Uma versão mais nova do RodaLeve, com o que mudou nela. */
+export type News = { version: string; notes: string };
+
+export const version = () => invoke<string>("version");
+export const findUpdate = () => invoke<News | null>("find_update");
+/** Baixa, instala e fecha o RodaLeve, que abre de novo sozinho. */
+export const update = () => invoke<void>("update");
 export const guard = () => invoke<Guard>("guard");
 export const setGuard = (on: boolean) => invoke<Guard>("set_guard", { on });
 export const setAutoLight = (on: boolean) => invoke<Guard>("set_auto_light", { on });
