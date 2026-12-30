@@ -277,7 +277,7 @@ fn a_heavy_game_does_not_starve_the_devices() {
     class(me, NORMAL);
     let cores = std::thread::available_parallelism().unwrap().get() as u64;
     for round in 0..5 {
-        for of_game in [NORMAL, ABOVE] {
+        for boost in [false, true] {
             let mut game = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "burns_every_core"])
                 .env("RODALEVE_JOGO", "1")
@@ -285,8 +285,20 @@ fn a_heavy_game_does_not_starve_the_devices() {
                 .spawn()
                 .unwrap();
             let handle = HANDLE(game.as_raw_handle());
-            class(handle, of_game);
+            class(handle, NORMAL);
             wait();
+            let look = std::time::Instant::now();
+            let programs = desk::Windows.programs().unwrap();
+            let look = look.elapsed().as_millis();
+            let id = game.id();
+            let Some(program) = programs.into_iter().find(|p| p.id == id) else {
+                println!("MEDIDA rodada={round} sumiu do jogo depois de {look}ms olhando");
+                let _ = game.wait();
+                continue;
+            };
+            if boost {
+                desk::Windows.press(&hold(&program, How::Boost)).unwrap();
+            }
             let (start, before) = (std::time::Instant::now(), spent(handle));
             let mut all = delays();
             let took = start.elapsed().as_millis() as u64;
@@ -296,7 +308,7 @@ fn a_heavy_game_does_not_starve_the_devices() {
             wait();
             all.sort_unstable();
             println!(
-                "MEDIDA rodada={round} jogo={of_game:#x} nucleos={cores} uso={used}% durou={took}ms acordou={} pior={}ms acima_de_100ms={}",
+                "MEDIDA rodada={round} reforco={boost} olhar={look}ms nucleos={cores} uso={used}% durou={took}ms acordou={} pior={}ms acima_de_100ms={}",
                 all.len(),
                 all.last().unwrap(),
                 all.iter().filter(|ms| **ms > 100).count()
