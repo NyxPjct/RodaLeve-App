@@ -269,49 +269,60 @@ fn spent(of: HANDLE) -> u64 {
     (n(kernel) + n(user)) / 10_000
 }
 
+/// Nao e um teste sozinho: faz o papel do programa de um controle ou fone.
+#[test]
+fn serves_a_device() {
+    let Ok(path) = std::env::var("RODALEVE_APARELHO") else {
+        return;
+    };
+    while !std::path::Path::new(&format!("{path}.ja")).exists() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let mut all = delays();
+    all.sort_unstable();
+    let text = format!(
+        "acordou={} pior={}ms acima_de_100ms={} acima_de_1s={}",
+        all.len(),
+        all.last().unwrap(),
+        all.iter().filter(|ms| **ms > 100).count(),
+        all.iter().filter(|ms| **ms > 1000).count()
+    );
+    std::fs::write(path, text).unwrap();
+}
+
 #[test]
 fn a_heavy_game_does_not_starve_the_devices() {
     const NORMAL: u32 = 0x20;
-    // SAFETY: devolve o proprio programa.
-    let me = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
-    class(me, NORMAL);
-    let cores = std::thread::available_parallelism().unwrap().get() as u64;
-    for round in 0..5 {
-        for boost in [false, true] {
-            let mut game = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "burns_every_core"])
-                .env("RODALEVE_JOGO", "1")
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-            let handle = HANDLE(game.as_raw_handle());
-            class(handle, NORMAL);
-            wait();
-            let look = std::time::Instant::now();
-            let programs = desk::Windows.programs().unwrap();
-            let look = look.elapsed().as_millis();
-            let id = game.id();
-            let Some(program) = programs.into_iter().find(|p| p.id == id) else {
-                println!("MEDIDA rodada={round} sumiu do jogo depois de {look}ms olhando");
-                let _ = game.wait();
-                continue;
+    println!("MEDIDA nucleos={:?}", desk::Windows.cores());
+    for round in 0..3 {
+        for held in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("aparelho");
+            let again = |test: &str| {
+                let mut one = std::process::Command::new(std::env::current_exe().unwrap());
+                one.args(["--exact", test]).stdout(std::process::Stdio::null());
+                one
             };
-            if boost {
-                desk::Windows.press(&hold(&program, How::Boost)).unwrap();
+            let mut device = again("serves_a_device").env("RODALEVE_APARELHO", &file).spawn().unwrap();
+            class(HANDLE(device.as_raw_handle()), NORMAL);
+            wait();
+            let id = device.id();
+            let programs = desk::Windows.programs().unwrap();
+            let program = programs.into_iter().find(|p| p.id == id).unwrap();
+            if held {
+                desk::Windows.press(&hold(&program, How::Slow)).unwrap();
             }
-            let (start, before) = (std::time::Instant::now(), spent(handle));
-            let mut all = delays();
-            let took = start.elapsed().as_millis() as u64;
-            let used = (spent(handle) - before) * 100 / (took * cores);
+            let mut game = again("burns_every_core").env("RODALEVE_JOGO", "1").spawn().unwrap();
+            class(HANDLE(game.as_raw_handle()), NORMAL);
+            std::fs::write(dir.path().join("aparelho.ja"), "").unwrap();
+            let start = std::time::Instant::now();
+            let _ = device.wait();
+            let took = start.elapsed().as_millis();
             let _ = game.kill();
             let _ = game.wait();
-            wait();
-            all.sort_unstable();
             println!(
-                "MEDIDA rodada={round} reforco={boost} olhar={look}ms nucleos={cores} uso={used}% durou={took}ms acordou={} pior={}ms acima_de_100ms={}",
-                all.len(),
-                all.last().unwrap(),
-                all.iter().filter(|ms| **ms > 100).count()
+                "MEDIDA rodada={round} segurado={held} durou={took}ms {}",
+                std::fs::read_to_string(&file).unwrap()
             );
         }
     }
