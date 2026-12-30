@@ -1,0 +1,38 @@
+name: Algo deu errado
+description: O RodaLeve, o jogo ou o Windows não funcionou como devia
+labels: [bug]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que aconteceu?
+      description: Conte o que você fez, o que esperava e o que viu. Foto da tela ajuda.
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do RodaLeve
+      description: Aparece no canto de baixo, à esquerda.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: jogo
+    attributes:
+      label: Jogo e servidor
+      placeholder: FiveM, em um servidor cheio
+  - type: textarea
+    id: pc
+    attributes:
+      label: Seu PC
+      description: Placa de vídeo, processador, memória e versão do Windows. O RodaLeve mostra os três primeiros.
+    validations:
+      required: true
+  - type: textarea
+    id: diario
+    attributes:
+      label: Diário do programa
+      description: >-
+        Fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
+      render: text

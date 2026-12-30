@@ -1,6 +1,6 @@
 # Guia de teste em um PC real
 
-O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste mostra se ele funciona no seu PC.
+O RodaLeve foi testado sem os jogos e sem o PC de ninguém. Este teste mostra se ele funciona no seu.
 
 ## Preparar
 
@@ -16,6 +16,14 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 3. Feche o jogo e clique em **Instalar modo leve**.
 4. Abra o jogo, volte ao mesmo lugar e meça de novo.
 5. Feche o jogo, clique em **Desfazer tudo** e confira se os gráficos voltaram.
+
+## Testar a meta de FPS
+
+1. Com o modo leve instalado, escolha a meta na página do jogo.
+2. Abra o jogo, pare em um lugar pesado e meça.
+3. Leia o que a Supernova 5000 vai mudar e feche o jogo. Em alguns segundos, a tela diz que entrou.
+4. Abra o jogo, volte ao mesmo lugar e meça de novo. Repita até ela dizer que bateu a meta ou que não há mais o que
+   cortar.
 
 ## Testar o Modo Monstro
 
@@ -35,6 +43,12 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 5. Com o jogo na frente, feche o RodaLeve à força no Gerenciador de Tarefas. O navegador tem que voltar sozinho.
 6. Se algum programa fez falta, abra **Escolher o que fazer com cada programa** e marque **Deixar em paz**.
 
+## Testar a atualização
+
+1. Quando sair versão nova, o canto de baixo, à esquerda, mostra **Versão X pronta**.
+2. Feche os jogos e clique em **Atualizar agora**. O RodaLeve fecha, instala e abre de novo sozinho.
+3. Confira se o número da versão mudou e se o Modo Monstro continua ligado.
+
 ## O que anotar
 
 - Se o vigia reconheceu o jogo e o que ele segurou.
@@ -42,7 +56,8 @@ O RodaLeve foi testado sem os jogos e sem um Windows de verdade. Este teste most
 - Em notebook com duas placas, se na segunda vez o jogo abriu na mais forte.
 - O que o exame errou sobre as peças.
 - Placa de vídeo, processador e memória.
-- Quadros por segundo antes e depois.
+- Quadros por segundo antes e depois, na média e nos piores momentos.
+- Se a meta foi batida e em qual nível.
 - Se o modo leve continuou valendo dentro de um servidor do FiveM ou do ArcaneMP.
 - No Hogwarts Legacy, se o menu de gráficos mostra o FSR ligado.
 - Qualquer mensagem de erro. O diário fica em `%LOCALAPPDATA%\io.github.rodaleve\rodaleve.log`.

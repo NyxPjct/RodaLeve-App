@@ -37,7 +37,8 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
   e a espera trava o jogo.
 - **Nuvem, lojas, torrent e quem gasta muito**: só usam o que o jogo deixar livre. A nuvem nunca para, porque o Windows
   espera por ela quando o jogo lê a pasta Documentos.
-- **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo e quem o abriu.
+- **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo e o iniciador dele. A loja
+  que abriu o jogo (Epic, EA, Ubisoft) só espera a vez, sem parar.
 - **Alt+Tab** solta tudo na hora, menos a prioridade do jogo.
 - **Se o RodaLeve cair**, um segundo programa, que só espera por isso, lê o registro gravado antes de cada mudança e
   solta tudo. Se os dois caírem, o RodaLeve solta quando abrir de novo.
@@ -63,3 +64,30 @@ continua vendo o nome verdadeiro delas, e a tela só mostra o que acontece de ve
   4 núcleos não há divisão. O jogo pode usar todos e nunca entra no modo econômico.
 - **Só os segurados são confinados.** Prender o Discord ou um programa desconhecido em poucos núcleos poderia cortar a voz.
 - **O jogo não ganha prioridade máxima na placa**, porque isso pode travar quem transmite a tela.
+
+## A meta de FPS
+
+Pedido em 2026-12-30: fazer o jogo desenhar mais rápido, sem queda nem travada.
+
+Nenhum programa garante zero queda: depende da peça, do jogo e do servidor. O que dá para fazer é medir e ajustar até a
+meta ou até o fim do que o jogo deixa, dizendo em qual dos dois parou.
+
+- **Bateu a meta**: média de pelo menos 97% dela, e os piores momentos (1% dos quadros) de pelo menos 70%.
+- **Placa no limite**: um nível mais leve; dois, se falta mais da metade.
+- **Processador no limite**: vai direto para "O mais leve", que corta distância e quantidade de coisas. Se já está nele,
+  para: desenhar menos pontos não ajuda o processador, só deixa feio.
+- **Sobra de 10%**: liga o limite de quadros do próprio jogo, igual à meta. Um FPS parado em 60 parece mais liso que um que
+  vai de 90 a 45. O GTA V e o FiveM não têm esse limite.
+- **O ajuste entra com o jogo fechado**, porque o jogo regrava os dele quando fecha. A pessoa vê antes e pode recusar.
+- **Sem o modo leve instalado**, a medição só indica por onde começar.
+- **Nível Supernova**: só no Hogwarts Legacy e nos jogos da Unreal. No GTA V e no FiveM, "O mais leve" já é o fundo.
+
+Ficou de fora: gerar quadros falsos, entrar no jogo, baixar a resolução da tela e prioridade máxima na placa.
+
+## A atualização por dentro
+
+- O RodaLeve pergunta ao GitHub qual é a última versão quando a janela abre. Sem internet, não incomoda.
+- Só baixa quando a pessoa clica, só da página de versões do próprio repositório e só instala se o arquivo for igual ao que
+  o GitHub registrou. Quem consegue publicar no repositório consegue publicar uma versão: a conta precisa de verificação
+  em duas etapas.
+- Não atualiza com um jogo aberto. Os ajustes e o que há para desfazer continuam.

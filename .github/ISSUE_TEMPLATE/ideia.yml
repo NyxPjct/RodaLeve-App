@@ -1,0 +1,14 @@
+name: Tenho uma ideia
+description: Um jogo novo, um ajuste ou algo que falta
+labels: [enhancement]
+body:
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Qual é a ideia?
+    validations:
+      required: true
+  - type: textarea
+    id: motivo
+    attributes:
+      label: O que ela resolve para você?
