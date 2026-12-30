@@ -135,8 +135,10 @@ try {
   writeFileSync(guard, '{"on":true,"auto_light":true}');
 
   open();
-  await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
-  say(`ok: a janela abriu e avisou da versão ${newVersion}`);
+  const start = Date.now();
+  // Na primeira vez, o Windows do GitHub leva mais de um minuto para abrir uma janela destas.
+  await until("a janela mostrar a versão nova", 300, async () => (await text()).includes(`Versão ${newVersion} pronta`));
+  say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
   check(old.length === 1, "um RodaLeve aberto");
   await until("o botão responder", 30, () => click("Atualizar agora"));
@@ -149,7 +151,7 @@ try {
   check(JSON.parse(readFileSync(guard, "utf8")).on, "o vigia continua ligado");
   check(startsWithWindows().includes("--vigia"), "ele continua abrindo com o Windows");
 
-  await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
+  await until("a versão nova mostrar o número dela", 180, async () => (await text()).includes(`Versão ${newVersion}`));
   // Aqui é o GitHub de verdade.
   await until("procurar de novo", 60, () => click("Procurar atualização"));
   const answer = await until("o GitHub responder", 60, async () =>
