@@ -392,3 +392,62 @@ test("quem já tinha o Modo Monstro liga o que falta e vê o vigia ligado", asyn
   await userEvent.click(screen.getByRole("button", { name: "Ligar o que falta" }));
   expect(await screen.findByText("De olho")).toBeVisible();
 });
+
+/** Uma resposta que só chega quando o teste manda. */
+function late<T>() {
+  let answer!: (value: T) => void;
+  const waiting = new Promise<T>((resolve) => (answer = resolve));
+  return { waiting, answer };
+}
+
+test("uma leitura atrasada não apaga o que a pessoa acabou de fazer", async () => {
+  await openFiveM();
+  const old = late<View>();
+  answers.view = () => old.waiting;
+  answers.install = () => viewWith({ level: "lighter", holds: true });
+  window.dispatchEvent(new Event("focus"));
+  await userEvent.click(await screen.findByRole("button", { name: /^Instalar/ }));
+  expect(await screen.findByRole("button", { name: /^FiveM Mais leve, instalado/ })).toBeVisible();
+  old.answer(viewWith());
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(screen.getByRole("button", { name: /^FiveM Mais leve, instalado/ })).toBeVisible();
+});
+
+test("um aviso atrasado do vigia não desfaz o botão que a pessoa apertou", async () => {
+  render(App);
+  await screen.findByRole("button", { name: "Desligar vigia" });
+  const old = late<Guard>();
+  answers.guard = () => old.waiting;
+  answers.set_guard = () => guardWith({ on: false });
+  listeners.get("guard")!.forEach((then) => then({ payload: null }));
+  await userEvent.click(screen.getByRole("button", { name: "Desligar vigia" }));
+  old.answer(guardWith());
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(screen.getByRole("button", { name: "Ligar vigia" })).toBeVisible();
+});
+
+test("problemas e programas com o mesmo nome não quebram a tela", async () => {
+  answers.monster = () => monsterWith({ on: true });
+  answers.turn_off = () => ({
+    view: viewWith(),
+    monster: monsterWith(),
+    problems: ["Atualizador: o Windows não deixou.", "Atualizador: o Windows não deixou."],
+  });
+  answers.guard = () =>
+    guardWith({
+      playing: {
+        name: "Jogo",
+        exe: "jogo.exe",
+        away: false,
+        freed_mb: 0,
+        held: [
+          { name: "Atualizador", how: "slow", count: 1 },
+          { name: "Atualizador", how: "slow", count: 1 },
+        ],
+      },
+    });
+  render(App);
+  expect(await screen.findAllByText("Atualizador, segurado")).toHaveLength(2);
+  await userEvent.click(await screen.findByRole("button", { name: "Voltar tudo ao que era" }));
+  expect(await screen.findAllByText(/Atualizador: o Windows/)).toHaveLength(2);
+});

@@ -20,6 +20,7 @@ const SELF: &str = "RodaLeve";
 pub const HIDDEN: &str = "--vigia";
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const FAST_WINDOW: &str = "SwapEffectUpgradeEnable";
+const STRONG_GPU: &str = "GpuPreference";
 
 /// Pesam na inicialização e ninguém sente falta: abrem normalmente quando a pessoa quiser.
 const HEAVY_STARTUP: [&str; 16] = [
@@ -49,7 +50,7 @@ pub enum MonsterError {
     BrokenRecord,
     #[error(transparent)]
     File(#[from] LightError),
-    #[error("Não consegui guardar o registro: {0}")]
+    #[error("Não consegui guardar o ajuste: {0}")]
     Save(#[from] io::Error),
 }
 
@@ -354,6 +355,39 @@ impl Monster {
             }
         }
         Ok(problems)
+    }
+
+    /// Pede ao Windows para abrir este programa na placa de vídeo mais forte. Vale na próxima vez
+    /// que ele abrir. Devolve se mudou algo.
+    pub fn use_strong_gpu(&self, program: &str) -> Result<bool> {
+        let slot = Slot::User {
+            key: DIRECTX.to_owned(),
+            name: program.to_owned(),
+        };
+        let old = self.system.read(&slot)?;
+        let text = match &old {
+            Some(Value::Text(text)) => text.as_str(),
+            _ => "",
+        };
+        // Já está certo, ou foi a pessoa que escolheu nas Configurações do Windows.
+        if text.contains(&format!("{STRONG_GPU}=")) {
+            return Ok(false);
+        }
+        let new = Value::Text(with_setting(text, STRONG_GPU, "2"));
+        let mut record = self.record()?;
+        record.retain(|change| change.slot != slot);
+        record.push(Change {
+            slot: slot.clone(),
+            old,
+            new: new.clone(),
+        });
+        self.save(&record)?;
+        if let Err(error) = self.system.write(&slot, Some(&new)) {
+            record.pop();
+            self.save(&record)?;
+            return Err(error.into());
+        }
+        Ok(true)
     }
 
     /// Volta tudo. O que o Windows recusar fica registrado para tentar de novo.

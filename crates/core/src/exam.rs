@@ -53,6 +53,8 @@ pub struct Facts {
     pub ram_used: Option<u32>,
     /// Programas que mais ocupam memória, em MB.
     pub heavy: Vec<(String, u64)>,
+    /// `None`: não é um notebook.
+    pub plugged_in: Option<bool>,
 }
 
 /// Do que mais precisa de atenção ao que está bom.
@@ -108,6 +110,7 @@ pub fn examine(pc: &Pc, facts: &Facts) -> Vec<Part> {
         screen(facts),
         programs(facts),
     ];
+    parts.extend(facts.plugged_in.map(power));
     parts.sort_by_key(|part| part.state);
     parts
 }
@@ -120,6 +123,20 @@ fn part(id: &'static str, name: &'static str, state: State, found: String) -> Pa
         found,
         advice: None,
         link: None,
+    }
+}
+
+fn power(plugged_in: bool) -> Part {
+    let name = "Energia";
+    if plugged_in {
+        return part("power", name, State::Good, "Notebook na tomada.".into());
+    }
+    Part {
+        advice: Some(
+            "Jogue com o carregador ligado. Na bateria, o notebook corta a força da placa e do processador."
+                .into(),
+        ),
+        ..part("power", name, State::Bad, "Notebook usando a bateria.".into())
     }
 }
 

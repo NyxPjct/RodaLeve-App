@@ -1,6 +1,7 @@
 //! O vigia, com um Windows de mentira.
 
 use rodaleve_core::{
+    cores::{Cores, Thread, split},
     desk::{Before, Desk, Front, Held, How, Program},
     guard::{Care, Guard, Playing},
 };
@@ -73,6 +74,16 @@ impl Desk for Fake {
         }
         state.pressed.remove(&held.id);
         Ok(())
+    }
+    fn cores(&self) -> Cores {
+        let thread = |id: u32| Thread {
+            id,
+            group: 0,
+            core: id as u8,
+            cache: 0,
+            strength: 0,
+        };
+        split(&(0..4).map(thread).collect::<Vec<_>>())
     }
 }
 
@@ -526,4 +537,70 @@ fn a_no_is_accepted_the_first_time() {
     home.front(GAME);
     home.ticks(60);
     assert_eq!(home.windows.0.lock().unwrap().denied, 2);
+}
+
+/// Disco cheio ou arquivo trancado: o que está segurado é solto mesmo assim.
+#[test]
+fn turning_off_releases_even_when_the_choice_cannot_be_saved() {
+    let home = home();
+    home.front(GAME);
+    home.ticks(1);
+    block(&home.dir.path().join("vigia.json"));
+    assert!(home.guard.set_on(false).is_err());
+    assert!(home.pressed().is_empty());
+}
+
+/// Põe uma pasta no lugar do arquivo, para nada mais conseguir gravar ali.
+fn block(path: &std::path::Path) {
+    let _ = std::fs::remove_file(path);
+    std::fs::create_dir_all(path.join("ocupada")).unwrap();
+}
+
+/// O RodaLeve solta tudo ao sair. Uma volta do vigia no mesmo instante não pode segurar de novo.
+#[test]
+fn nothing_is_held_again_while_closing() {
+    let home = home();
+    home.front(GAME);
+    home.ticks(1);
+    home.guard.close();
+    home.ticks(3);
+    assert!(home.pressed().is_empty());
+    assert!(!home.dir.path().join("vigia-segurados.json").exists());
+}
+
+#[test]
+fn says_where_the_game_that_just_opened_is() {
+    let home = home();
+    home.set(|state| {
+        state.front = Some(Front {
+            id: GAME,
+            full_screen: true,
+        });
+        state.now += 1000;
+    });
+    assert_eq!(home.guard.tick().opened.as_deref(), Some(FIVEM));
+    home.set(|state| state.now += 6000);
+    assert_eq!(home.guard.tick().opened, None, "uma vez só");
+}
+
+#[test]
+fn shows_how_the_processor_is_divided() {
+    let cores = home().guard.view().cores;
+    assert_eq!((cores.total, cores.shared), (4, 1));
+}
+
+/// Quem atualiza com um jogo aberto tem um registro da versão anterior, sem os campos novos.
+#[test]
+fn releases_what_an_older_version_was_holding() {
+    let home = home();
+    home.front(GAME);
+    home.ticks(1);
+    std::fs::write(
+        home.dir.path().join("vigia-segurados.json"),
+        r#"[{"id":31,"started":31,"name":"chrome.exe","how":"Freeze",
+            "before":{"priority":32,"memory":5,"disk":2,"gpu":null}}]"#,
+    )
+    .unwrap();
+    Guard::new(Box::new(home.windows.clone()), home.dir.path().to_owned());
+    assert!(!home.pressed().iter().any(|(id, _)| *id == 31));
 }

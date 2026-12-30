@@ -299,6 +299,31 @@ impl GameId {
     }
 }
 
+impl GameId {
+    /// Quantos por cento dos pontos da tela o jogo desenha, segundo os ajustes dele. O resto é
+    /// ampliado. `None`: desenha todos, ou não dá para saber.
+    pub(crate) fn pixels(&self, texts: &[&str]) -> Option<u32> {
+        let text = texts.first()?;
+        let scale = match self {
+            Self::GtaV | Self::FiveM => {
+                gta_scale(&edit::get(text, Format::Gta, "graphics", "SamplingMode")?)
+            }
+            Self::Hogwarts => upscale(&edit::get(text, Format::Ini, PHOENIX, "UpscaleMode")?),
+            Self::Unreal(_) => {
+                let percent = edit::get(
+                    text,
+                    Format::Ini,
+                    "ScalabilityGroups",
+                    "sg.ResolutionQuality",
+                )?;
+                percent.trim().parse::<f64>().ok()? / 100.0
+            }
+        };
+        // Zero quer dizer que o jogo decide sozinho.
+        (scale > 0.0 && scale < 1.0).then(|| (scale * scale * 100.0).round() as u32)
+    }
+}
+
 fn pick(level: Level, values: [&str; 3]) -> String {
     values[level as usize].to_owned()
 }

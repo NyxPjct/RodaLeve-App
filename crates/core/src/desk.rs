@@ -1,8 +1,9 @@
 //! Vê os programas abertos e muda o ritmo deles, sem entrar em nenhum.
 //!
 //! Só usa o que o próprio Gerenciador de Tarefas usa: prioridade, eficiência e pausa. Nada é lido
-//! nem escrito na memória dos programas, e do jogo só muda a prioridade.
+//! nem escrito na memória dos programas, e do jogo só muda o lugar dele na fila.
 
+use crate::cores::Cores;
 use serde::{Deserialize, Serialize};
 use std::io;
 
@@ -39,12 +40,17 @@ pub enum How {
 }
 
 /// O ritmo de um programa antes de mudar. `None`: o Windows não informou, então não muda.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Before {
     pub priority: Option<u32>,
     pub memory: Option<u32>,
     pub disk: Option<u32>,
     pub gpu: Option<i32>,
+    /// Modo econômico: o que o programa decidiu sozinho e o que escolheu.
+    pub eco: Option<(u32, u32)>,
+    /// Núcleos que o programa podia usar. Vazio: todos.
+    pub cores: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,11 +71,20 @@ pub trait Desk: Send + Sync {
     fn press(&self, held: &Held) -> io::Result<()>;
     /// Volta ao ritmo de antes. Se o programa já fechou, não há o que fazer.
     fn free(&self, held: &Held) -> io::Result<()>;
+    /// Como o processador se divide entre o jogo e os programas segurados.
+    fn cores(&self) -> Cores;
 }
 
 /// Os programas deste PC.
 #[derive(Default)]
 pub struct Windows;
+
+/// Espera um programa fechar. Volta na hora se ele já fechou.
+#[cfg(not(windows))]
+pub(crate) fn wait_for(_: u32) {}
+
+#[cfg(windows)]
+pub(crate) use real::wait_for;
 
 #[cfg(not(windows))]
 impl Desk for Windows {
@@ -91,12 +106,18 @@ impl Desk for Windows {
     fn free(&self, _: &Held) -> io::Result<()> {
         Ok(())
     }
+    fn cores(&self) -> Cores {
+        Cores::default()
+    }
 }
 
 #[cfg(windows)]
 mod real {
     use super::{Before, Desk, Front, Held, How, Program, Windows};
-    use crate::process;
+    use crate::{
+        cores::{self, Cores},
+        process,
+    };
     use std::{collections::HashSet, ffi::c_void, io, sync::OnceLock};
     use windows::{
         Wdk::System::Threading::{NtQueryInformationProcess, ProcessIoPriority},
@@ -113,15 +134,17 @@ mod real {
                 SystemInformation::GetTickCount64,
                 Threading::{
                     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
-                    GetProcessInformation, GetProcessTimes, MEMORY_PRIORITY_INFORMATION,
-                    MEMORY_PRIORITY_VERY_LOW, OpenProcess, PROCESS_ACCESS_RIGHTS,
-                    PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
+                    GetProcessInformation, GetProcessTimes, HIGH_PRIORITY_CLASS,
+                    IDLE_PRIORITY_CLASS, INFINITE, MEMORY_PRIORITY_INFORMATION,
+                    MEMORY_PRIORITY_VERY_LOW, NORMAL_PRIORITY_CLASS, OpenProcess,
+                    PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
                     PROCESS_POWER_THROTTLING_CURRENT_VERSION,
                     PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
                     PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
                     PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME,
-                    ProcessMemoryPriority, ProcessPowerThrottling, QueryFullProcessImageNameW,
-                    SetPriorityClass, SetProcessInformation,
+                    PROCESS_SYNCHRONIZE, ProcessMemoryPriority, ProcessPowerThrottling,
+                    QueryFullProcessImageNameW, REALTIME_PRIORITY_CLASS, SetPriorityClass,
+                    SetProcessDefaultCpuSets, SetProcessInformation, WaitForSingleObject,
                 },
             },
             UI::WindowsAndMessaging::{
@@ -253,13 +276,30 @@ mod real {
             };
         }
 
-        /// Modo de eficiência. Desligar devolve a decisão ao Windows.
-        fn set_eco(&self, on: bool) {
-            let speed = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        fn eco(&self) -> Option<(u32, u32)> {
+            let mut value = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ..Default::default()
+            };
+            // SAFETY: a estrutura é a que esta informação pede.
+            unsafe {
+                GetProcessInformation(
+                    self.0,
+                    ProcessPowerThrottling,
+                    (&raw mut value).cast(),
+                    size_of_val(&value) as u32,
+                )
+            }
+            .ok()?;
+            Some((value.ControlMask, value.StateMask))
+        }
+
+        /// Modo econômico: quais escolhas valem e quais estão ligadas.
+        fn set_eco(&self, (chosen, on): (u32, u32)) {
             let value = PROCESS_POWER_THROTTLING_STATE {
                 Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-                ControlMask: if on { speed } else { 0 },
-                StateMask: if on { speed } else { 0 },
+                ControlMask: chosen,
+                StateMask: on,
             };
             // SAFETY: a estrutura é a que esta informação pede.
             let _ = unsafe {
@@ -285,6 +325,71 @@ mod real {
                 let _ = unsafe { set(self.0, value) };
             }
         }
+    }
+
+    impl Handle {
+        /// Núcleos preferidos do programa. Vazio: todos.
+        fn cores(&self) -> Option<Vec<u32>> {
+            let mut ids = vec![0_u32; 1024];
+            let mut count = 0;
+            // SAFETY: a função recebe o programa, o lugar para os números e quantos cabem nele.
+            let read = unsafe {
+                cores_function()?(self.0, ids.as_mut_ptr(), ids.len() as u32, &mut count)
+            };
+            read.as_bool().then(|| {
+                ids.truncate(count as usize);
+                ids
+            })
+        }
+
+        /// Vazio devolve todos.
+        fn set_cores(&self, ids: &[u32]) {
+            // SAFETY: os números são lidos durante a chamada.
+            let _ = unsafe { SetProcessDefaultCpuSets(self.0, (!ids.is_empty()).then_some(ids)) };
+        }
+    }
+
+    type GetCores = unsafe extern "system" fn(HANDLE, *mut u32, u32, *mut u32) -> BOOL;
+
+    /// Procurada na hora: sem ela, os núcleos ficam como estão.
+    fn cores_function() -> Option<GetCores> {
+        static FOUND: OnceLock<Option<GetCores>> = OnceLock::new();
+        *FOUND.get_or_init(|| {
+            // SAFETY: a kernel32 está sempre carregada, e este é o formato da documentação.
+            unsafe {
+                let kernel = LoadLibraryW(w!("kernel32.dll")).ok()?;
+                let get = GetProcAddress(kernel, s!("GetProcessDefaultCpuSets"))?;
+                Some(std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    GetCores,
+                >(get))
+            }
+        })
+    }
+
+    /// A divisão não muda enquanto o PC está ligado.
+    fn split() -> &'static Cores {
+        static SPLIT: OnceLock<Cores> = OnceLock::new();
+        SPLIT.get_or_init(|| match cores_function() {
+            Some(_) => cores::split(&cores::read()),
+            None => Cores::default(),
+        })
+    }
+
+    /// Do que mais espera ao que mais passa na frente.
+    fn rank(priority: u32) -> u32 {
+        [
+            IDLE_PRIORITY_CLASS,
+            BELOW_NORMAL_PRIORITY_CLASS,
+            NORMAL_PRIORITY_CLASS,
+            ABOVE_NORMAL_PRIORITY_CLASS,
+            HIGH_PRIORITY_CLASS,
+            REALTIME_PRIORITY_CLASS,
+        ]
+        .iter()
+        .position(|class| class.0 == priority)
+        // O Windows só tem estas. Na dúvida, normal.
+        .map_or(2, |at| at as u32)
     }
 
     type GetGpu = unsafe extern "system" fn(HANDLE, *mut i32) -> NTSTATUS;
@@ -333,6 +438,13 @@ mod real {
         // SAFETY: o conjunto vive até a busca terminar, e só `collect` mexe nele.
         unsafe { EnumWindows(Some(collect), LPARAM((&raw mut owners) as isize)) }?;
         Ok(owners)
+    }
+
+    pub(crate) fn wait_for(id: u32) {
+        if let Ok(program) = open(id, PROCESS_SYNCHRONIZE) {
+            // SAFETY: o programa foi aberto com permissão para esperar por ele.
+            unsafe { WaitForSingleObject(program.0, INFINITE) };
+        }
     }
 
     impl Desk for Windows {
@@ -402,6 +514,8 @@ mod real {
                 memory: handle.memory(),
                 disk: handle.disk(),
                 gpu: handle.gpu(),
+                eco: handle.eco(),
+                cores: handle.cores(),
             })
         }
 
@@ -427,21 +541,41 @@ mod real {
             } else {
                 BELOW_NORMAL_PRIORITY_CLASS
             };
-            if held.before.priority.is_some() {
+            // Um jogo que já passa mais na frente não perde o lugar, e um programa que já esperava
+            // mais não ganha um melhor.
+            let better = |now: u32| {
+                if held.how == How::Boost {
+                    rank(now) < rank(class.0)
+                } else {
+                    rank(now) > rank(class.0)
+                }
+            };
+            if held.before.priority.is_some_and(better) {
                 // SAFETY: o programa foi aberto com permissão para isto.
                 unsafe { SetPriorityClass(handle.0, class) }?;
             }
-            if held.how == How::Slow {
-                handle.set_eco(true);
-                if held.before.memory.is_some() {
-                    handle.set_memory(MEMORY_PRIORITY_VERY_LOW.0);
-                }
-                if held.before.disk.is_some() {
-                    handle.set_disk(DISK_VERY_LOW);
-                }
-                if held.before.gpu.is_some() {
-                    handle.set_gpu(GPU_BELOW_NORMAL);
-                }
+            let speed = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+            if held.how == How::Boost {
+                // O Windows não pode decidir economizar no jogo.
+                handle.set_eco((speed, 0));
+                return Ok(());
+            }
+            handle.set_eco((speed, speed));
+            if held
+                .before
+                .memory
+                .is_some_and(|now| now > MEMORY_PRIORITY_VERY_LOW.0)
+            {
+                handle.set_memory(MEMORY_PRIORITY_VERY_LOW.0);
+            }
+            if held.before.disk.is_some() {
+                handle.set_disk(DISK_VERY_LOW);
+            }
+            if held.before.gpu.is_some_and(|now| now > GPU_BELOW_NORMAL) {
+                handle.set_gpu(GPU_BELOW_NORMAL);
+            }
+            if held.before.cores.is_some() && split().shared > 0 {
+                handle.set_cores(split().ids());
             }
             Ok(())
         }
@@ -465,8 +599,12 @@ mod real {
                 // SAFETY: o programa foi aberto com permissão para isto.
                 return Ok(unsafe { NtResumeProcess(handle.0) }.ok()?);
             }
+            // Sem saber como era, devolve a decisão ao Windows.
+            handle.set_eco(held.before.eco.unwrap_or_default());
             if held.how == How::Slow {
-                handle.set_eco(false);
+                if let Some(cores) = &held.before.cores {
+                    handle.set_cores(cores);
+                }
                 if let Some(memory) = held.before.memory {
                     handle.set_memory(memory);
                 }
@@ -482,6 +620,10 @@ mod real {
                 unsafe { SetPriorityClass(handle.0, PROCESS_CREATION_FLAGS(priority)) }?;
             }
             Ok(())
+        }
+
+        fn cores(&self) -> Cores {
+            split().clone()
         }
     }
 }

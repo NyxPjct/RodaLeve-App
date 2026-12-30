@@ -349,3 +349,35 @@ fn the_fast_path_for_windowed_games_keeps_its_neighbours() {
         Some(Value::Text("SwapEffectUpgradeEnable=1;".into()))
     );
 }
+
+/// Notebook com duas placas: o jogo passa a abrir na forte, e a escolha da pessoa vale mais.
+#[test]
+fn a_game_opens_on_the_strong_gpu() {
+    const GAME: &str = r"D:\Jogos\jogo.exe";
+    let pc = pc();
+    let before = pc.windows.all();
+    assert!(pc.monster.use_strong_gpu(GAME).unwrap());
+    assert!(!pc.monster.use_strong_gpu(GAME).unwrap(), "uma vez basta");
+    let changed: Vec<_> = pc
+        .windows
+        .all()
+        .into_iter()
+        .filter(|(slot, _)| !before.contains_key(slot))
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].0, GAME);
+    assert_eq!(changed[0].1, Value::Text("GpuPreference=2;".into()));
+    assert!(pc.monster.view().unwrap().on, "existe algo a desfazer");
+
+    assert!(pc.monster.turn_off().unwrap().is_empty());
+    assert_eq!(pc.windows.all(), before);
+
+    pc.windows
+        .set(&changed[0].0, Value::Text("GpuPreference=1;".into()));
+    assert!(!pc.monster.use_strong_gpu(GAME).unwrap());
+    assert!(pc.monster.turn_off().unwrap().is_empty());
+    assert_eq!(
+        pc.windows.get(&changed[0].0),
+        Some(Value::Text("GpuPreference=1;".into()))
+    );
+}

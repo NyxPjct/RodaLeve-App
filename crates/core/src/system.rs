@@ -93,16 +93,23 @@ impl System for Windows {
     }
 
     fn is_laptop(&self) -> bool {
-        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-
-        const NO_BATTERY: u8 = 128;
-        const UNKNOWN: u8 = 255;
-        let mut status = SYSTEM_POWER_STATUS::default();
-        // SAFETY: a estrutura vive durante a chamada.
-        unsafe { GetSystemPowerStatus(&mut status) }.is_ok()
-            && status.BatteryFlag != UNKNOWN
-            && status.BatteryFlag & NO_BATTERY == 0
+        plugged_in().is_some()
     }
+}
+
+/// `None`: este PC não tem bateria.
+#[cfg(windows)]
+pub(crate) fn plugged_in() -> Option<bool> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+    const NO_BATTERY: u8 = 128;
+    const UNKNOWN: u8 = 255;
+    const ON_BATTERY: u8 = 0;
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: a estrutura vive durante a chamada.
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    let has_battery = status.BatteryFlag != UNKNOWN && status.BatteryFlag & NO_BATTERY == 0;
+    has_battery.then_some(status.ACLineStatus != ON_BATTERY)
 }
 
 /// Não existir é uma resposta, e não um erro. O registro devolve o código do Windows dentro de um

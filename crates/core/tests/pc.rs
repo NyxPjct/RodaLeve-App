@@ -134,3 +134,29 @@ fn good_cards_from_old_families_are_not_called_basic() {
         );
     }
 }
+
+/// Só com uma placa fraca e outra forte existe o que escolher.
+#[test]
+fn knows_when_there_are_two_gpus() {
+    let two = |gpus: &[(&str, u64)]| {
+        Pc {
+            ram_mb: 16_000,
+            cpu: String::new(),
+            threads: 12,
+            gpus: gpus
+                .iter()
+                .map(|(name, vram_mb)| Gpu {
+                    name: (*name).into(),
+                    vram_mb: *vram_mb,
+                })
+                .collect(),
+        }
+        .has_two_gpus()
+    };
+    let weak = ("AMD Radeon(TM) Graphics", 512);
+    let strong = ("NVIDIA GeForce GTX 1650", 3_900);
+    assert!(two(&[weak, strong]));
+    assert!(!two(&[weak]));
+    assert!(!two(&[strong]));
+    assert!(!two(&[strong, ("Microsoft Basic Render Driver", 0)]));
+}

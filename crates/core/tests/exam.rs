@@ -46,6 +46,7 @@ fn healthy() -> Facts {
         cpu_busy: Some(4),
         ram_used: Some(35),
         heavy: vec![("chrome".into(), 900)],
+        plugged_in: None,
     }
 }
 fn part(pc: &Pc, facts: &Facts, id: &str) -> Part {
@@ -233,4 +234,17 @@ fn reads_memory_slots_from_the_board() {
     for end in 0..table.len() {
         memory_slots(&table[..end]);
     }
+}
+
+/// Na bateria, o notebook segura a placa e o processador, e nenhum ajuste compensa isso.
+#[test]
+fn a_laptop_should_play_plugged_in() {
+    let on = |plugged_in| Facts {
+        plugged_in: Some(plugged_in),
+        ..healthy()
+    };
+    let battery = part(&rx580(), &on(false), "power");
+    assert_eq!(battery.state, State::Bad);
+    assert!(battery.advice.unwrap().contains("carregador"));
+    assert_eq!(part(&rx580(), &on(true), "power").state, State::Good);
 }

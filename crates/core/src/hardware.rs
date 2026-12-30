@@ -70,6 +70,12 @@ impl Pc {
             .max_by_key(|gpu| (!gpu.is_integrated(), gpu.vram_mb))
     }
 
+    /// Tem a placa econômica do processador e outra forte. O Windows pode abrir o jogo na fraca.
+    pub fn has_two_gpus(&self) -> bool {
+        let real = || self.gpus.iter().filter(|gpu| !gpu.name.contains("Basic"));
+        real().any(Gpu::is_integrated) && real().any(|gpu| !gpu.is_integrated())
+    }
+
     pub fn ram_gb(&self) -> u32 {
         to_gb(self.ram_mb)
     }

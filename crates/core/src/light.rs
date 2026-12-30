@@ -216,6 +216,17 @@ impl Light {
         Ok(self.record(game)?.map(|record| record.level))
     }
 
+    /// Quantos por cento dos pontos da tela o jogo desenha, se não for todos.
+    pub fn pixels(&self, game: &GameId) -> Result<Option<u32>> {
+        let texts = game
+            .files(&self.folders)
+            .iter()
+            .map(|file| Ok(Text::from_bytes(&read(&file.path)?.unwrap_or_default()).text))
+            .collect::<Result<Vec<_>>>()?;
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        Ok(game.pixels(&texts))
+    }
+
     /// O modo leve continua valendo, ou o jogo trocou as configurações?
     pub fn holds(&self, game: &GameId) -> Result<bool> {
         let Some(record) = self.record(game)? else {

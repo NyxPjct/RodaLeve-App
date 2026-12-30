@@ -1,4 +1,6 @@
 use rodaleve_core::{
+    cores::Cores,
+    desk::{Before, Desk, Front, Held, Program},
     engine::{Engine, EngineError},
     fps::Fps,
     games::{Folders, GameId, Level},
@@ -7,7 +9,7 @@ use rodaleve_core::{
     system::{Slot, System, Value},
     verdict::Rating,
 };
-use std::{fs, sync::Mutex};
+use std::{fs, io, sync::Mutex};
 
 const GTA: &[u8] = include_bytes!("dados/gta5_settings.xml");
 
@@ -95,8 +97,14 @@ fn installs_and_undoes() {
         .unwrap();
     let fivem = game(&home, &GameId::FiveM);
     assert_eq!((fivem.level, fivem.holds), (Some(Level::Lightest), true));
+    assert_eq!(
+        fivem.pixels,
+        Some(25),
+        "metade da largura e metade da altura"
+    );
     home.engine.undo(&GameId::FiveM).unwrap();
-    assert_eq!(game(&home, &GameId::FiveM).level, None);
+    let fivem = game(&home, &GameId::FiveM);
+    assert_eq!((fivem.level, fivem.pixels), (None, None));
     let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
     assert_eq!(fs::read(file).unwrap(), GTA);
 }
@@ -401,4 +409,131 @@ fn monster_mode_shows_the_guard_first() {
         (true, state(true)),
         "o automático precisa do vigia"
     );
+}
+
+/// Se um arquivo do RodaLeve não puder ser gravado, o resto volta ao normal do mesmo jeito.
+#[test]
+fn turning_off_goes_on_when_one_thing_fails() {
+    let Home { dir, engine, .. } = home();
+    let windows = Accepts::default();
+    let engine = engine.with_system(Box::new(windows.clone()));
+    let file = dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
+    engine
+        .turn_on(&["vigia".into(), "transparencia".into()], &[GameId::FiveM])
+        .unwrap();
+    let choices = dir.path().join("dados/vigia.json");
+    fs::remove_file(&choices).unwrap();
+    fs::create_dir_all(choices.join("ocupada")).unwrap();
+
+    let problems = engine.turn_off().unwrap();
+    assert!(!problems.is_empty(), "a pessoa fica sabendo");
+    assert!(!engine.guard().is_on());
+    assert_eq!(fs::read(&file).unwrap(), GTA);
+    assert!(windows.0.lock().unwrap().is_empty());
+
+    let problems = engine.turn_on(&["vigia".into()], &[GameId::FiveM]).unwrap();
+    assert!(!problems.is_empty());
+    assert_ne!(fs::read(&file).unwrap(), GTA, "o modo leve entrou");
+}
+
+/// Só um jogo aberto, em tela cheia.
+struct OneGame;
+
+const GAME: &str = r"D:\SteamLibrary\steamapps\common\Jogo\jogo.exe";
+
+impl Desk for OneGame {
+    fn now_ms(&self) -> u64 {
+        1000
+    }
+    fn front(&self) -> Option<Front> {
+        Some(Front {
+            id: 9,
+            full_screen: true,
+        })
+    }
+    fn programs(&self) -> io::Result<Vec<Program>> {
+        Ok(vec![Program {
+            id: 9,
+            parent: 0,
+            name: "jogo.exe".into(),
+            path: GAME.into(),
+            started: 1,
+            cpu_ms: 0,
+            ram_mb: 900,
+            windowed: true,
+        }])
+    }
+    fn read(&self, _: u32, _: u64) -> io::Result<Before> {
+        Ok(Before::default())
+    }
+    fn press(&self, _: &Held) -> io::Result<()> {
+        Ok(())
+    }
+    fn free(&self, _: &Held) -> io::Result<()> {
+        Ok(())
+    }
+    fn cores(&self) -> Cores {
+        Cores::default()
+    }
+}
+
+fn laptop(gpus: &[(&str, u64)]) -> (tempfile::TempDir, Engine, Accepts) {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    let folders = Folders {
+        documents: at("Documentos"),
+        roaming: at("Roaming"),
+        local: at("Local"),
+    };
+    let pc = Pc {
+        ram_mb: 16_000,
+        cpu: "AMD Ryzen 5 5600H".into(),
+        threads: 12,
+        gpus: gpus
+            .iter()
+            .map(|(name, vram_mb)| Gpu {
+                name: (*name).into(),
+                vram_mb: *vram_mb,
+            })
+            .collect(),
+    };
+    let windows = Accepts::default();
+    let engine = Engine::new(folders, at("dados"), Ok(pc))
+        .with_system(Box::new(windows.clone()))
+        .with_desk(Box::new(OneGame));
+    (dir, engine, windows)
+}
+
+/// A Supernova 5000 em um notebook: qualquer jogo que abre passa a usar a placa forte.
+#[test]
+fn games_open_on_the_strong_gpu_of_a_laptop() {
+    let (_dir, engine, windows) = laptop(&[
+        ("AMD Radeon(TM) Graphics", 512),
+        ("NVIDIA GeForce GTX 1650", 3_900),
+    ]);
+    assert!(engine.view().unwrap().pc.unwrap().two_gpus);
+    engine.turn_on(&["placa-forte".into()], &[]).unwrap();
+    let is_done = || {
+        let view = engine.monster().unwrap();
+        view.tunings.iter().any(|t| t.id == "placa-forte" && t.done)
+    };
+    assert!(is_done());
+    assert_eq!(engine.watch().opened.as_deref(), Some(GAME));
+    let changed = windows.0.lock().unwrap().clone();
+    assert_eq!(changed.len(), 1);
+    assert!(format!("{changed:?}").contains("GpuPreference=2;"));
+
+    assert!(engine.turn_off().unwrap().is_empty());
+    assert!(!is_done());
+    assert!(windows.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn one_gpu_leaves_nothing_to_choose() {
+    let (_dir, engine, windows) = laptop(&[("Radeon RX 580 Series", 8_100)]);
+    let view = engine.monster().unwrap();
+    assert!(!view.tunings.iter().any(|t| t.id == "placa-forte"));
+    engine.turn_on(&["vigia".into()], &[]).unwrap();
+    assert!(engine.watch().opened.is_some());
+    assert!(windows.0.lock().unwrap().is_empty());
 }

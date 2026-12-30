@@ -2,7 +2,8 @@
 //! sair do jogo.
 
 use crate::{
-    desk::{Desk, Front, Held, How, Program},
+    cores::Cores,
+    desk::{self, Desk, Front, Held, How, Program},
     games::GameId,
     light::{self, LightError},
     process::matches,
@@ -184,6 +185,8 @@ pub struct Last {
 struct Config {
     on: bool,
     auto_light: bool,
+    /// Em PC com duas placas, os jogos abrem na mais forte.
+    strong_gpu: bool,
     /// Pelo nome do programa em minúsculas.
     programs: BTreeMap<String, Care>,
     games: BTreeMap<String, bool>,
@@ -228,14 +231,17 @@ pub struct GuardView {
     pub programs: Vec<ProgramView>,
     /// Jogos em que o modo leve entrou sozinho desde que o RodaLeve abriu.
     pub lightened: Vec<String>,
+    pub cores: Cores,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tick {
     /// A tela precisa se atualizar.
     pub changed: bool,
     /// Um jogo acabou de fechar.
     pub closed: bool,
+    /// Onde fica o jogo que acabou de abrir.
+    pub opened: Option<String>,
 }
 
 struct Session {
@@ -266,6 +272,8 @@ struct State {
     cpu: HashMap<(u32, u64), u64>,
     cpu_at: u64,
     lightened: BTreeSet<String>,
+    /// O RodaLeve está saindo, então nada mais pode ser segurado.
+    closed: bool,
 }
 
 pub struct Guard {
@@ -423,6 +431,13 @@ fn load<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
     })
 }
 
+/// Roda em um segundo programa, ao lado do RodaLeve: espera ele acabar e solta o que tiver ficado
+/// segurado. Se o RodaLeve saiu direito, não sobrou nada.
+pub fn rescue(rodaleve: u32, data: PathBuf) {
+    desk::wait_for(rodaleve);
+    Guard::new(Box::new(desk::Windows), data).release();
+}
+
 impl Guard {
     /// Se da outra vez o RodaLeve parou no meio, solta agora o que tinha ficado segurado.
     pub fn new(desk: Box<dyn Desk>, data: PathBuf) -> Self {
@@ -480,6 +495,12 @@ impl Guard {
         state.session = None;
         state.candidate = None;
         self.free(&mut state, |_| true);
+    }
+
+    /// Solta tudo e não segura mais nada. Para quando o RodaLeve está saindo.
+    pub fn close(&self) {
+        self.lock().closed = true;
+        self.release();
     }
 
     /// Dá a prioridade ao jogo e segura os outros. Registra tudo antes de mexer.
@@ -629,7 +650,7 @@ impl Guard {
         let mut state = self.lock();
         let state = &mut *state;
         let mut tick = Tick::default();
-        if !state.config.on {
+        if !state.config.on || state.closed {
             self.free(state, |_| true);
             return tick;
         }
@@ -670,10 +691,8 @@ impl Guard {
                 .any(|p| p.id == game.id && p.started == game.started);
             if !is_open {
                 self.finish(state, now);
-                tick = Tick {
-                    changed: true,
-                    closed: true,
-                };
+                tick.changed = true;
+                tick.closed = true;
             }
         }
         // Trocando de janela, o Windows fica um instante sem nenhuma na frente.
@@ -691,6 +710,7 @@ impl Guard {
                     self.finish(state, now);
                     tick.closed = true;
                 }
+                tick.opened = Some(game.path.clone());
                 state.cpu_at = now;
                 state.cpu.clear();
                 state.session = Some(Session {
@@ -827,6 +847,7 @@ impl Guard {
             last: state.config.last.clone(),
             programs: shown,
             lightened: state.lightened.iter().cloned().collect(),
+            cores: self.desk.cores(),
         }
     }
 
@@ -835,20 +856,19 @@ impl Guard {
         let mut state = self.lock();
         change(&mut state.config);
         state.settled = None;
-        state.config.save(&self.data)?;
         self.free(&mut state, |_| true);
         if let Some(session) = &mut state.session {
             session.away = true;
         }
-        Ok(())
+        if !state.config.on {
+            state.session = None;
+            state.candidate = None;
+        }
+        state.config.save(&self.data)
     }
 
     pub fn set_on(&self, on: bool) -> Result<()> {
-        self.change(|config| config.on = on)?;
-        if !on {
-            self.release();
-        }
-        Ok(())
+        self.change(|config| config.on = on)
     }
 
     /// `None` volta ao de costume.
@@ -865,16 +885,16 @@ impl Guard {
     /// Diz se um programa é um jogo. `None` volta a decidir sozinho.
     pub fn mark_game(&self, exe: &str, is_game: Option<bool>) -> Result<()> {
         let name = exe.to_lowercase();
-        self.change(|config| {
+        let saved = self.change(|config| {
             match is_game {
                 Some(is_game) => config.games.insert(name, is_game),
                 None => config.games.remove(&name),
             };
-        })?;
+        });
         if is_game == Some(false) {
             self.release();
         }
-        Ok(())
+        saved
     }
 
     pub fn set_auto_light(&self, on: bool) -> Result<()> {
@@ -884,6 +904,20 @@ impl Guard {
             state.lightened.clear();
         }
         state.config.save(&self.data)
+    }
+
+    pub fn set_strong_gpu(&self, on: bool) -> Result<()> {
+        let mut state = self.lock();
+        if state.config.strong_gpu == on {
+            return Ok(());
+        }
+        state.config.strong_gpu = on;
+        state.config.save(&self.data)
+    }
+
+    pub fn wants_strong_gpu(&self) -> bool {
+        let state = self.lock();
+        state.config.on && state.config.strong_gpu
     }
 
     pub fn is_on(&self) -> bool {

@@ -24,6 +24,7 @@ use std::{
 /// Itens do Modo Monstro que não são ajustes do Windows.
 pub const GUARD: &str = "vigia";
 pub const AUTO_LIGHT: &str = "leve-sozinho";
+pub const STRONG_GPU: &str = "placa-forte";
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -49,6 +50,8 @@ pub struct PcView {
     pub gpu: Option<String>,
     /// `None` quando a placa divide a memória do PC.
     pub vram_gb: Option<u32>,
+    /// Tem uma placa econômica e outra forte.
+    pub two_gpus: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -62,6 +65,8 @@ pub struct GameView {
     pub level: Option<Level>,
     /// `false`: o jogo trocou parte do que o modo leve tinha mudado.
     pub holds: bool,
+    /// Quantos por cento dos pontos da tela o jogo desenha com o modo leve; o resto é ampliado.
+    pub pixels: Option<u32>,
     pub measures: Measures,
     pub gain: Option<i32>,
     /// Algo impede de mexer neste jogo. Os outros continuam funcionando.
@@ -187,6 +192,7 @@ impl Engine {
                     verdict: self.pc.as_ref().map(|pc| judge(&id, pc)),
                     level,
                     holds,
+                    pixels: level.and_then(|_| self.light.pixels(&id).unwrap_or_default()),
                     problem,
                     measures: log.get(&id),
                     gain: log.gain(&id),
@@ -199,6 +205,7 @@ impl Engine {
             cpu: pc.cpu.clone(),
             gpu: pc.best_gpu().map(|gpu| gpu.name.clone()),
             vram_gb: pc.vram_gb(),
+            two_gpus: pc.has_two_gpus(),
         });
         Ok(View { pc, games })
     }
@@ -244,7 +251,21 @@ impl Engine {
 
     /// Uma volta do vigia. Chame a cada segundo.
     pub fn watch(&self) -> Tick {
-        self.guard.tick()
+        let mut tick = self.guard.tick();
+        if let Some(program) = &tick.opened
+            && self.guard.wants_strong_gpu()
+        {
+            let _busy = self.change();
+            match self.monster.use_strong_gpu(program) {
+                Ok(changed) => tick.changed |= changed,
+                Err(error) => tracing::warn!("{program}: {error}"),
+            }
+        }
+        tick
+    }
+
+    fn has_two_gpus(&self) -> bool {
+        self.pc.as_ref().is_some_and(Pc::has_two_gpus)
     }
 
     /// Deixa o modo leve pronto nos jogos fechados, para já valer quando abrirem. O jogo só lê os
@@ -345,6 +366,15 @@ impl Engine {
                 ),
             ],
         );
+        if self.has_two_gpus() {
+            let strong = own(
+                STRONG_GPU,
+                "Jogos na placa forte",
+                "Este PC tem duas placas de vídeo. Cada jogo passa a abrir sempre na mais forte, a partir da segunda vez.",
+                self.guard.wants_strong_gpu(),
+            );
+            view.tunings.insert(2, strong);
+        }
         Ok(view)
     }
 
@@ -352,31 +382,49 @@ impl Engine {
     pub fn turn_on(&self, tunings: &[String], games: &[GameId]) -> Result<Vec<String>> {
         let _busy = self.change();
         let mut problems = self.monster.turn_on(tunings)?;
+        // Um arquivo que não grava não pode impedir o resto.
+        let mut note = |result: std::result::Result<(), LightError>| {
+            if let Err(error) = result {
+                problems.push(error.to_string());
+            }
+        };
+        let chosen = |id: &str| tunings.iter().any(|tuning| tuning == id);
+        if chosen(AUTO_LIGHT) {
+            note(self.guard.set_auto_light(true));
+        }
+        if chosen(STRONG_GPU) {
+            note(self.guard.set_strong_gpu(true));
+        }
+        if [GUARD, AUTO_LIGHT, STRONG_GPU].into_iter().any(chosen) {
+            note(self.guard.set_on(true));
+        }
         for game in self.games().iter().filter(|game| !self.has_light(game)) {
             let wanted = games.contains(game);
-            if self.light.is_found(game) {
-                self.guard.remember_light(game, wanted)?;
+            if self.light.is_found(game)
+                && let Err(error) = self.guard.remember_light(game, wanted)
+            {
+                problems.push(error.to_string());
             }
             if wanted && let Err(error) = self.install_now(game, self.best_level(game)) {
                 problems.push(format!("{}: {error}", game.name()));
             }
         }
-        let chosen = |id: &str| tunings.iter().any(|tuning| tuning == id);
-        if chosen(AUTO_LIGHT) {
-            self.guard.set_auto_light(true)?;
-        }
-        if chosen(GUARD) || chosen(AUTO_LIGHT) {
-            self.guard.set_on(true)?;
-        }
+        problems.dedup();
         Ok(problems)
     }
 
     /// Volta tudo o que o RodaLeve mudou, no Windows e nos jogos.
     pub fn turn_off(&self) -> Result<Vec<String>> {
         let _busy = self.change();
-        self.guard.set_auto_light(false)?;
-        self.guard.set_on(false)?;
-        let mut problems = Vec::new();
+        let mut problems: Vec<String> = [
+            self.guard.set_on(false),
+            self.guard.set_auto_light(false),
+            self.guard.set_strong_gpu(false),
+        ]
+        .into_iter()
+        .filter_map(|result| result.err().map(|error| error.to_string()))
+        .collect();
+        problems.dedup();
         for game in self.games().iter().filter(|game| self.has_light(game)) {
             if let Err(error) = self.undo_now(game) {
                 problems.push(format!("{}: {error}", game.name()));
