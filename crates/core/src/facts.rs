@@ -25,6 +25,7 @@ pub fn collect(pc: Option<&Pc>) -> Facts {
         ram_used: windows_only::ram_used(),
         heavy: windows_only::heavy_programs(),
         plugged_in: crate::system::plugged_in(),
+        events: crate::events::recent(),
     }
 }
 

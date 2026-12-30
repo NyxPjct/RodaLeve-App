@@ -47,7 +47,7 @@ export type View = { pc: Pc | null; games: Game[] };
 export type Progress = { done: number; total: number | null };
 
 export type State = "bad" | "improve" | "unknown" | "good";
-export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power";
+export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power" | "errors";
 export type Link = "amd-driver" | "nvidia-driver" | "intel-driver" | "screen-settings";
 export type Part = {
   id: PartId;
@@ -58,14 +58,20 @@ export type Part = {
   link: Link | null;
 };
 export type Stick = { mb: number; kind: string | null; speed: number; configured: number };
-/** `slots`: encaixes de memória da placa-mãe, com `null` nos vazios. */
-export type Exam = { parts: Part[]; slots: (Stick | null)[] };
+/** Um erro que o Windows anotou. `what`: o programa que fechou e a parte dele que falhou. */
+export type Event = {
+  kind: "card" | "power" | "part" | "blue-screen" | "device" | "crash";
+  when: string;
+  what: string | null;
+};
+/** `slots`: encaixes de memória da placa-mãe, com `null` nos vazios. `events`: os erros de sete dias. */
+export type Exam = { parts: Part[]; slots: (Stick | null)[]; events: Event[] };
 export type Tuning = { id: string; name: string; about: string; done: boolean; suggested: boolean };
 export type Monster = { on: boolean; tunings: Tuning[]; problem: string | null };
 export type Changed = { view: View; monster: Monster; problems: string[] };
 
 /** O que fazer com um programa enquanto o jogo está na frente. */
-export type Care = "leave" | "slow" | "stop";
+export type Care = "leave" | "slow";
 export type GuardProgram = { name: string; exe: string; ram_mb: number; care: Care; chosen: boolean };
 export type Guard = {
   on: boolean;
@@ -75,10 +81,9 @@ export type Guard = {
     name: string;
     exe: string;
     away: boolean;
-    freed_mb: number;
-    held: { name: string; how: Care; count: number }[];
+    held: { name: string; count: number }[];
   } | null;
-  last: { name: string; exe: string; minutes: number; held: string[]; freed_mb: number } | null;
+  last: { name: string; exe: string; minutes: number; held: string[] } | null;
   programs: GuardProgram[];
   lightened: string[];
   /** Os programas segurados só usam `shared` dos núcleos. Zero: são poucos para dividir. */

@@ -3,6 +3,7 @@
 use crate::{
     aim::{self, Aim, GOALS, Status, Step, Tune},
     desk::{self, Desk},
+    events::Event,
     exam::{self, Part, Stick},
     facts,
     fps::{Fps, Log, Measures},
@@ -97,6 +98,8 @@ pub struct Exam {
     pub parts: Vec<Part>,
     /// Encaixes de memória da placa-mãe, com `None` nos vazios.
     pub slots: Vec<Option<Stick>>,
+    /// Os erros que o Windows anotou nos últimos sete dias.
+    pub events: Vec<Event>,
 }
 
 /// Um jogo aberto, pronto para medir, e o que o modo leve deixou nele.
@@ -391,6 +394,16 @@ impl Engine {
             .map_or(Level::Lighter, |pc| judge(game, pc).level)
     }
 
+    /// Desfaz no Windows o que versões antigas ligavam e esta não liga mais. Chame quando o RodaLeve
+    /// abrir. Nos jogos, quem faz isso é [`Self::keep_light`].
+    pub fn retire(&self) {
+        let _busy = self.change();
+        match self.monster.retire() {
+            Ok(problems) => problems.iter().for_each(|text| tracing::warn!("{text}")),
+            Err(error) => tracing::warn!("ajustes antigos: {error}"),
+        }
+    }
+
     /// Com o vigia ligado, ele continua abrindo com o Windows. Chame quando o RodaLeve abrir.
     pub fn keep_startup(&self) {
         let _busy = self.change();
@@ -426,19 +439,29 @@ impl Engine {
     pub fn keep_light(&self) -> bool {
         let mut changed = false;
         for game in self.games() {
-            if !self.guard.wants_light(&game) || !self.light.is_found(&game) {
+            let outdated = self.light.is_outdated(&game);
+            if !(outdated || self.guard.wants_light(&game)) || !self.light.is_found(&game) {
                 continue;
             }
             let _busy = self.change();
             let tune = match self.light.tune(&game) {
-                Ok(Some(_)) if self.light.holds(&game).unwrap_or(true) => continue,
+                Ok(Some(_)) if !outdated && self.light.holds(&game).unwrap_or(true) => continue,
                 Ok(tune) => tune.unwrap_or_else(|| self.best_level(&game).into()),
                 // Registro estragado: a página do jogo explica.
                 Err(_) => continue,
             };
-            match self.install_now(&game, tune) {
+            let done = match self.install_now(&game, tune) {
+                // Era só o que esta versão não muda mais.
+                Err(EngineError::Light(LightError::NothingToChange)) if outdated => {
+                    self.undo_now(&game)
+                }
+                done => done,
+            };
+            match done {
                 Ok(()) => {
-                    self.guard.note_light(&game);
+                    if !outdated {
+                        self.guard.note_light(&game);
+                    }
                     changed = true;
                 }
                 Err(EngineError::Open(_) | EngineError::Light(LightError::NothingToChange)) => {}
@@ -480,6 +503,7 @@ impl Engine {
         Some(Exam {
             parts: exam::examine(pc, &facts),
             slots: facts.slots,
+            events: facts.events.unwrap_or_default(),
         })
     }
 
@@ -506,7 +530,7 @@ impl Engine {
                 own(
                     GUARD,
                     "Vigia dos jogos",
-                    "Quando qualquer jogo abre, liga a Supernova 5000 e o Kaibam 777 para ele e segura o resto.",
+                    "Quando qualquer jogo abre, liga a Supernova 5000 e o Kaibam 777 e segura o que gasta por trás.",
                     on,
                 ),
                 own(

@@ -5,6 +5,7 @@ pub mod desk;
 pub mod download;
 pub mod edit;
 pub mod engine;
+pub mod events;
 pub mod exam;
 pub mod facts;
 pub mod fps;

@@ -48,7 +48,7 @@ beforeEach(() => {
     monster: () => monsterWith(),
     exam: () => exam,
     guard: () => guardWith(),
-    version: () => "0.5.0",
+    version: () => "0.5.1",
     find_update: () => null,
   };
   invoke.mockReset();
@@ -82,11 +82,30 @@ const exam: Exam = {
     { id: "memory", name: "Memória", state: "good", found: "16 GB DDR4 em 2 pentes.", advice: null, link: null },
   ],
   slots: [{ mb: 8192, kind: "DDR4", speed: 3200, configured: 3200 }, null],
+  events: [],
 };
+const withErrors = (state: "bad" | "improve"): Exam => ({
+  ...exam,
+  parts: [
+    {
+      id: "errors",
+      name: "Erros anotados pelo Windows",
+      state,
+      found: "Nos últimos 7 dias: a placa de vídeo parou de responder 1 vez.",
+      advice: "Volte a placa de vídeo ao ajuste de fábrica.",
+      link: null,
+    },
+    ...exam.parts,
+  ],
+  events: [
+    { kind: "card", when: "2026-12-29T22:14:05.5553441Z", what: null },
+    { kind: "crash", when: "2026-12-29T22:14:09Z", what: "GTA5.exe (atidxx64.dll)" },
+  ],
+});
 const monsterWith = (more: Partial<Monster> = {}): Monster => ({
   on: false,
   tunings: [
-    { id: "energia", name: "Energia no máximo", about: "Não economiza.", done: false, suggested: true },
+    { id: "gravacao", name: "Sem gravação escondida", about: "Não grava.", done: false, suggested: true },
     { id: "modo-jogo", name: "Prioridade para o jogo", about: "Segura tarefas.", done: true, suggested: true },
     { id: "inicio:Discord", name: "Discord", about: "Não abre sozinho.", done: false, suggested: true },
     { id: "inicio:Mouse", name: "Mouse", about: "Não abre sozinho.", done: false, suggested: false },
@@ -101,7 +120,7 @@ const guardWith = (more: Partial<Guard> = {}): Guard => ({
   playing: null,
   last: null,
   programs: [
-    { name: "chrome", exe: "chrome.exe", ram_mb: 1840, care: "stop", chosen: false },
+    { name: "chrome", exe: "chrome.exe", ram_mb: 1840, care: "slow", chosen: false },
     { name: "Discord", exe: "Discord.exe", ram_mb: 412, care: "leave", chosen: false },
   ],
   lightened: [],
@@ -109,7 +128,7 @@ const guardWith = (more: Partial<Guard> = {}): Guard => ({
   ...more,
 });
 
-test("o vigia mostra o jogo que está com a força do PC e se atualiza sozinho", async () => {
+test("o vigia mostra o jogo aberto, o que ele segura, e se atualiza sozinho", async () => {
   render(App);
   expect(await screen.findByText("De olho")).toBeVisible();
   answers.guard = () =>
@@ -118,17 +137,16 @@ test("o vigia mostra o jogo que está com a força do PC e se atualiza sozinho",
         name: "FiveM",
         exe: "FiveM_GTAProcess.exe",
         away: false,
-        freed_mb: 1536,
         held: [
-          { name: "chrome", how: "stop", count: 12 },
-          { name: "OneDrive", how: "slow", count: 1 },
+          { name: "chrome", count: 12 },
+          { name: "qbittorrent", count: 1 },
         ],
       },
     });
   listeners.get("guard")!.forEach((then) => then({ payload: null }));
-  expect(await screen.findByText("FiveM com toda a força")).toBeVisible();
-  expect(screen.getByText(/2 programas segurados e 1,5 GB de memória para o jogo/)).toBeVisible();
-  expect(screen.getByText("chrome, parado por trás")).toBeVisible();
+  expect(await screen.findByText("Jogando FiveM")).toBeVisible();
+  expect(screen.getByText("2 programas segurados:")).toBeVisible();
+  expect(screen.getByText("qbittorrent")).toBeVisible();
 });
 
 test("a pessoa escolhe o que fazer com um programa", async () => {
@@ -137,6 +155,7 @@ test("a pessoa escolhe o que fazer com um programa", async () => {
   await userEvent.click(await screen.findByText(/^Escolher o que fazer/));
   const discord = screen.getByRole("combobox", { name: "O que fazer com Discord" });
   expect(discord).toHaveValue("leave");
+  expect(within(discord).getAllByRole("option").map((one) => one.textContent)).toEqual(["Deixar em paz", "Segurar"]);
   await userEvent.selectOptions(discord, "Segurar");
   expect(calls("choose_care")).toEqual([["choose_care", { exe: "Discord.exe", care: "slow" }]]);
 });
@@ -158,27 +177,31 @@ test("desligar o vigia atualiza o Modo Monstro", async () => {
 
 test("corrige o que não é jogo na última partida", async () => {
   answers.guard = () =>
-    guardWith({ last: { name: "editor", exe: "editor.exe", minutes: 42, held: ["chrome", "OneDrive"], freed_mb: 0 } });
+    guardWith({ last: { name: "editor", exe: "editor.exe", minutes: 42, held: ["chrome", "qbittorrent"] } });
   answers.mark_game = () => guardWith();
   render(App);
-  expect(await screen.findByText(/editor, 42 min/)).toHaveTextContent("Segurou chrome e OneDrive.");
+  expect(await screen.findByText(/editor, 42 min/)).toHaveTextContent("Segurou chrome e qbittorrent.");
   await userEvent.click(screen.getByRole("button", { name: "editor não é um jogo" }));
   expect(calls("mark_game")).toEqual([["mark_game", { exe: "editor.exe", isGame: false }]]);
 });
 
-test("os ajustes da placa só aparecem para quem tem a família da RX 580", async () => {
+test("os cuidados com a placa só aparecem para quem tem a família da RX 580", async () => {
   const view = viewWith();
   answers.view = () => ({ ...view, pc: { ...view.pc!, gpu: "Radeon RX 580 Series" } });
   answers.open_amd = () => Promise.reject("Não achei o AMD Software neste PC.");
   const { unmount } = render(App);
-  expect(await screen.findByRole("heading", { name: "RX 580 no talo" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Cuidados com a RX 580" })).toBeVisible();
+  const steps = screen.getAllByRole("heading", { level: 4 }).map((one) => one.textContent);
+  expect(steps).toContain("Volte a placa ao ajuste de fábrica");
+  // Subir energia e memória da placa pode travar o jogo e desligar o PC. A 0.5.0 sugeria isso.
+  expect(steps.join()).not.toMatch(/solte|suba/i);
   await userEvent.click(screen.getByRole("button", { name: "Abrir AMD Software" }));
   expect(await screen.findByText(/Não achei o AMD Software/)).toBeVisible();
   unmount();
   answers.view = () => viewWith();
   render(App);
   await screen.findByText("De olho");
-  expect(screen.queryByText(/no talo/)).toBeNull();
+  expect(screen.queryByText(/^Cuidados com a/)).toBeNull();
 });
 
 test("mostra um jogo da Unreal achado sozinho", async () => {
@@ -343,6 +366,50 @@ test("exame: diz quantas coisas seguram o PC, o pior primeiro, e abre a página 
   expect(calls("open_link")).toEqual([["open_link", { link: "amd-driver" }]]);
 });
 
+test("erro sério anotado pelo Windows vem antes do resto; programa que fechou não segura o PC", async () => {
+  answers.exam = () => withErrors("bad");
+  const { unmount } = render(App);
+  expect(await screen.findByText("O Windows anotou erros sérios neste PC")).toBeVisible();
+  unmount();
+  answers.exam = () => withErrors("improve");
+  render(App);
+  expect(await screen.findByText("2 coisas seguram o seu PC")).toBeVisible();
+});
+
+test("copia um relatório para mandar a quem vai ajudar", async () => {
+  answers.exam = () => withErrors("bad");
+  answers.monster = () => monsterWith({ on: true });
+  answers.guard = () =>
+    guardWith({ last: { name: "FiveM", exe: "FiveM.exe", minutes: 95, held: ["chrome"] } });
+  let copied = "";
+  let works = true;
+  const writeText = async (text: string) => {
+    if (!works) throw new Error("não deixou");
+    copied = text;
+  };
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: "Copiar relatório" }));
+  expect(await screen.findByText(/Relatório copiado/)).toBeVisible();
+  const day = new Date("2026-12-29T22:14:05Z").toLocaleString("pt-BR");
+  for (const line of [
+    "RodaLeve 0.5.1",
+    "NVIDIA GeForce GTX 750 Ti",
+    "Driver de 06/2022",
+    `${day}: a placa de vídeo parou de responder`,
+    "programa fechou com erro: GTA5.exe (atidxx64.dll)",
+    "Vigia: ligado",
+    "Última partida: FiveM, 95 min. Segurou chrome.",
+    "Prioridade para o jogo",
+  ]) {
+    expect(copied).toContain(line);
+  }
+  // Se o Windows não deixar copiar, a pessoa ainda consegue.
+  works = false;
+  await userEvent.click(screen.getByRole("button", { name: "Copiar relatório" }));
+  expect(await screen.findByRole("textbox", { name: "Relatório" })).toHaveValue(copied);
+});
+
 test("liga só o que está marcado, no Windows e nos jogos encontrados", async () => {
   answers.turn_on = () => ({
     view: viewWith({ level: "lighter", holds: true }),
@@ -350,14 +417,14 @@ test("liga só o que está marcado, no Windows e nos jogos encontrados", async (
     problems: [],
   });
   render(App);
-  expect(await screen.findByRole("checkbox", { name: /Energia no máximo/ })).toBeChecked();
+  expect(await screen.findByRole("checkbox", { name: /Sem gravação escondida/ })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: /Prioridade para o jogo/ })).toBeDisabled();
   expect(screen.getByRole("checkbox", { name: /Mouse/ })).not.toBeChecked();
   expect(screen.queryByRole("checkbox", { name: /^Modo leve no GTA V/ })).toBeNull();
   await userEvent.click(screen.getByRole("checkbox", { name: /Discord/ }));
   await userEvent.click(screen.getByRole("checkbox", { name: /^Modo leve no Hogwarts Legacy/ }));
   await userEvent.click(screen.getByRole("button", { name: "Ligar Modo Monstro" }));
-  expect(calls("turn_on")).toEqual([["turn_on", { tunings: ["energia"], games: ["fivem"] }]]);
+  expect(calls("turn_on")).toEqual([["turn_on", { tunings: ["gravacao"], games: ["fivem"] }]]);
   expect(await screen.findByRole("button", { name: "Voltar tudo ao que era" })).toBeVisible();
   expect(screen.getByRole("button", { name: /^FiveM/ })).toHaveTextContent("Mais leve, instalado");
 });
@@ -454,15 +521,14 @@ test("problemas e programas com o mesmo nome não quebram a tela", async () => {
         name: "Jogo",
         exe: "jogo.exe",
         away: false,
-        freed_mb: 0,
         held: [
-          { name: "Atualizador", how: "slow", count: 1 },
-          { name: "Atualizador", how: "slow", count: 1 },
+          { name: "Atualizador", count: 1 },
+          { name: "Atualizador", count: 1 },
         ],
       },
     });
   render(App);
-  expect(await screen.findAllByText("Atualizador, segurado")).toHaveLength(2);
+  expect(await screen.findAllByText("Atualizador")).toHaveLength(2);
   await userEvent.click(await screen.findByRole("button", { name: "Voltar tudo ao que era" }));
   expect(await screen.findAllByText(/Atualizador: o Windows/)).toHaveLength(2);
 });
@@ -534,7 +600,7 @@ test("avisa da versão nova e atualiza por dentro do app", async () => {
 
 test("procura versão nova quando a pessoa pede", async () => {
   render(App);
-  expect(await screen.findByText("Versão 0.5.0")).toBeVisible();
+  expect(await screen.findByText("Versão 0.5.1")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Procurar atualização" }));
   expect(await screen.findByText("Você já está na versão mais nova.")).toBeVisible();
 });

@@ -56,7 +56,6 @@
         <p class="status">{status("Desligada", "Pronta")}</p>
         <p>Placa de vídeo virtual, em cima da {gpu}.</p>
         <ul>
-          <li>Os programas segurados vão para o fim da fila da placa. O jogo é desenhado primeiro.</li>
           {#each smaller as { pixels, names } (pixels)}
             <li>{names}: desenha {pixels}% dos pontos da tela e amplia para a tela toda.</li>
           {:else}
@@ -118,9 +117,9 @@
                 : `Os outros ${free} ficam livres`} deles.
             </li>
           {:else if total > 0}
-            <li>São só {total} núcleos, poucos para separar. O jogo passa na frente em todos.</li>
+            <li>São só {total} núcleos, poucos para separar.</li>
           {/if}
-          <li>O jogo passa na frente dos outros programas e nunca entra no modo econômico do Windows.</li>
+          <li>Os programas segurados esperam a vez, no modo econômico do Windows. O jogo não é tocado.</li>
           <li>Com a memória quase cheia, tira dela o que os programas segurados não estão usando.</li>
         </ul>
       </div>

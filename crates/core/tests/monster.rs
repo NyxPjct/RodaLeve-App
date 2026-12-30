@@ -11,6 +11,7 @@ use std::{
 
 const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+const WINDOWED: &str = "DirectXUserGlobalSettings";
 
 /// Um Windows de mentira: guarda os ajustes e pode recusar alguns.
 #[derive(Clone, Default)]
@@ -20,7 +21,6 @@ struct Fake(Arc<Mutex<State>>);
 struct State {
     values: BTreeMap<String, Value>,
     refuse: Vec<String>,
-    laptop: bool,
 }
 
 impl Fake {
@@ -75,9 +75,6 @@ impl System for Fake {
             "RodaLeve".into(),
         ])
     }
-    fn is_laptop(&self) -> bool {
-        self.0.lock().unwrap().laptop
-    }
 }
 
 struct Pc {
@@ -124,7 +121,6 @@ fn turns_everything_on_and_back_off() {
     let view = pc.monster.view().unwrap();
     assert!(view.on);
     assert!(view.tunings.iter().all(|t| t.done), "{:?}", view.tunings);
-    assert_eq!(pc.windows.get("plano"), Some(Value::Text(HIGH.into())));
     assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
     assert_eq!(pc.windows.get("AppCaptureEnabled"), Some(Value::Number(0)));
 
@@ -138,7 +134,7 @@ fn turns_everything_on_and_back_off() {
 fn only_changes_what_was_chosen() {
     let pc = pc();
     pc.monster.turn_on(&["transparencia".into()]).unwrap();
-    assert_eq!(pc.windows.get("plano"), Some(Value::Text(BALANCED.into())));
+    assert_eq!(pc.windows.get("AppCaptureEnabled"), None);
     assert_eq!(pc.windows.get("Discord"), None);
     assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
 }
@@ -181,50 +177,49 @@ fn already_paused_program_is_left_alone() {
 fn what_the_person_changed_later_stays() {
     let pc = pc();
     pc.monster
-        .turn_on(&["transparencia".into(), "energia".into()])
+        .turn_on(&["transparencia".into(), "gravacao".into()])
         .unwrap();
     pc.windows.set("EnableTransparency", Value::Number(7));
     pc.monster.turn_off().unwrap();
     assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(7)));
-    assert_eq!(pc.windows.get("plano"), Some(Value::Text(BALANCED.into())));
+    assert_eq!(pc.windows.get("AppCaptureEnabled"), None);
 }
 
 #[test]
 fn turning_on_twice_still_goes_back_to_the_original() {
     let pc = pc();
     let before = pc.windows.all();
-    pc.monster.turn_on(&["energia".into()]).unwrap();
+    pc.monster.turn_on(&["transparencia".into()]).unwrap();
     pc.monster.turn_on(&pc.ids()).unwrap();
     pc.monster.turn_off().unwrap();
     assert_eq!(pc.windows.all(), before);
 }
 
-/// Entre ligar duas vezes, a pessoa escolheu outro plano: é para ele que volta.
+/// Entre ligar duas vezes, a pessoa escolheu outro valor: é para ele que volta.
 #[test]
 fn the_latest_choice_is_the_one_restored() {
     let pc = pc();
-    pc.monster.turn_on(&["energia".into()]).unwrap();
-    pc.windows.set("plano", Value::Text("economia".into()));
-    pc.monster.turn_on(&["energia".into()]).unwrap();
+    pc.monster.turn_on(&["transparencia".into()]).unwrap();
+    pc.windows.set("EnableTransparency", Value::Number(1));
+    pc.monster.turn_on(&["transparencia".into()]).unwrap();
     pc.monster.turn_off().unwrap();
-    assert_eq!(
-        pc.windows.get("plano"),
-        Some(Value::Text("economia".into()))
-    );
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(1)));
 }
 
 #[test]
 fn one_refused_change_does_not_stop_the_others() {
     let pc = pc();
     let before = pc.windows.all();
-    pc.windows.refuse(&["plano"]);
+    pc.windows.refuse(&["AutoGameModeEnabled"]);
+    pc.windows.set("AutoGameModeEnabled", Value::Number(0));
+    let before = BTreeMap::from_iter(before.into_iter().chain(pc.windows.all()));
     let problems = pc
         .monster
-        .turn_on(&["energia".into(), "transparencia".into()])
+        .turn_on(&["modo-jogo".into(), "transparencia".into()])
         .unwrap();
     assert_eq!(problems.len(), 1);
     assert!(
-        problems[0].starts_with("Energia no máximo: "),
+        problems[0].starts_with("Prioridade para o jogo: "),
         "{problems:?}"
     );
     assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
@@ -237,7 +232,7 @@ fn failed_undo_can_be_tried_again() {
     let pc = pc();
     let before = pc.windows.all();
     pc.monster.turn_on(&pc.ids()).unwrap();
-    pc.windows.refuse(&["plano"]);
+    pc.windows.refuse(&["EnableTransparency"]);
     assert_eq!(pc.monster.turn_off().unwrap().len(), 1);
     assert!(pc.monster.view().unwrap().on);
     pc.windows.refuse(&[]);
@@ -269,23 +264,64 @@ fn broken_record_is_explained_and_nothing_is_touched() {
 
 impl Pc {
     fn ids_unchecked(&self) -> Vec<String> {
-        vec!["energia".into()]
+        vec!["transparencia".into()]
+    }
+}
+
+/// Como a 0.5.0 registrava: o processador nunca descansava, mesmo com o RodaLeve fechado, e os jogos em
+/// janela desenhavam por outro caminho.
+fn turned_on_by_an_older_version() -> Pc {
+    let pc = pc();
+    pc.windows.set("plano", Value::Text(HIGH.into()));
+    pc.windows
+        .set(WINDOWED, Value::Text("SwapEffectUpgradeEnable=1;".into()));
+    pc.windows.set("EnableTransparency", Value::Number(0));
+    let record = format!(
+        r#"[{{"slot":"PowerPlan","old":{{"Text":"{BALANCED}"}},"new":{{"Text":"{HIGH}"}}}},
+            {{"slot":{{"User":{{"key":"Software\\Microsoft\\DirectX\\UserGpuPreferences","name":"{WINDOWED}"}}}},
+              "old":null,"new":{{"Text":"SwapEffectUpgradeEnable=1;"}}}},
+            {{"slot":{{"User":{{"key":"Tema","name":"EnableTransparency"}}}},
+              "old":{{"Number":1}},"new":{{"Number":0}}}}]"#
+    );
+    std::fs::write(pc.record(), record).unwrap();
+    pc
+}
+
+#[test]
+fn what_strained_the_pc_is_no_longer_offered() {
+    for tuning in pc().monster.view().unwrap().tunings {
+        assert!(
+            !["energia", "janela"].contains(&tuning.id.as_str()),
+            "{tuning:?}"
+        );
     }
 }
 
 #[test]
-fn a_laptop_is_not_told_to_burn_its_battery() {
-    let pc = pc();
-    pc.windows.0.lock().unwrap().laptop = true;
-    let view = pc.monster.view().unwrap();
-    assert!(
-        !view
-            .tunings
-            .iter()
-            .find(|t| t.id == "energia")
-            .unwrap()
-            .suggested
+fn an_update_undoes_what_strained_the_pc_and_keeps_the_rest() {
+    let pc = turned_on_by_an_older_version();
+    assert!(pc.monster.retire().unwrap().is_empty());
+    assert_eq!(pc.windows.get("plano"), Some(Value::Text(BALANCED.into())));
+    assert_eq!(pc.windows.get(WINDOWED), None);
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(0)));
+    pc.monster.turn_off().unwrap();
+    assert_eq!(pc.windows.get("EnableTransparency"), Some(Value::Number(1)));
+    assert!(!pc.record().exists());
+}
+
+#[test]
+fn an_update_keeps_the_plan_the_person_chose_later_and_tries_again_when_refused() {
+    let pc = turned_on_by_an_older_version();
+    pc.windows.set("plano", Value::Text("economia".into()));
+    pc.windows.refuse(&[WINDOWED]);
+    assert_eq!(pc.monster.retire().unwrap().len(), 1);
+    assert_eq!(
+        pc.windows.get("plano"),
+        Some(Value::Text("economia".into()))
     );
+    pc.windows.refuse(&[]);
+    assert!(pc.monster.retire().unwrap().is_empty());
+    assert_eq!(pc.windows.get(WINDOWED), None);
 }
 
 #[test]
@@ -323,31 +359,6 @@ fn opens_with_windows_without_showing_a_window() {
     );
     pc.monster.turn_off().unwrap();
     assert_eq!(pc.windows.get("RodaLeve"), None);
-}
-
-/// O Windows guarda vários ajustes em um texto só: os outros ficam como estão.
-#[test]
-fn the_fast_path_for_windowed_games_keeps_its_neighbours() {
-    let pc = pc();
-    let set = "DirectXUserGlobalSettings";
-    let old = Value::Text("VRROptimizeEnable=0;SwapEffectUpgradeEnable=0;".into());
-    pc.windows.set(set, old.clone());
-    pc.monster.turn_on(&["janela".into()]).unwrap();
-    assert_eq!(
-        pc.windows.get(set),
-        Some(Value::Text(
-            "VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;".into()
-        ))
-    );
-    pc.monster.turn_off().unwrap();
-    assert_eq!(pc.windows.get(set), Some(old));
-
-    let pc = self::pc();
-    pc.monster.turn_on(&["janela".into()]).unwrap();
-    assert_eq!(
-        pc.windows.get(set),
-        Some(Value::Text("SwapEffectUpgradeEnable=1;".into()))
-    );
 }
 
 /// Notebook com duas placas: o jogo passa a abrir na forte, e a escolha da pessoa vale mais.

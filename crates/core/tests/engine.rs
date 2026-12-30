@@ -219,7 +219,7 @@ fn a_broken_record_only_blocks_its_own_game() {
     assert_eq!(view.games[1].problem, None);
 }
 
-/// Um Windows que aceita tudo e só guarda o plano de energia.
+/// Um Windows que aceita tudo.
 #[derive(Clone, Default)]
 struct Accepts(std::sync::Arc<std::sync::Mutex<Vec<(Slot, Value)>>>);
 impl System for Accepts {
@@ -238,9 +238,6 @@ impl System for Accepts {
     }
     fn startup(&self) -> std::io::Result<Vec<String>> {
         Ok(Vec::new())
-    }
-    fn is_laptop(&self) -> bool {
-        false
     }
 }
 
@@ -459,7 +456,6 @@ impl Desk for OneGame {
             name: "jogo.exe".into(),
             path: GAME.into(),
             started: 1,
-            cpu_ms: 0,
             ram_mb: 900,
             windowed: true,
         }])
@@ -625,6 +621,47 @@ fn supernova_walks_to_the_goal() {
     home.engine.undo(&id).unwrap();
     assert_eq!(fs::read_to_string(&file).unwrap(), HOGWARTS);
     assert_eq!((now().aim.step, now().aim.goal), (None, 60));
+}
+
+/// Até a 0.5.0, o modo leve desligava a sincronização com a tela, e a placa ficava no máximo o tempo
+/// todo. Atualizar devolve isso, com o vigia ligado ou não, e o resto do modo leve fica.
+#[test]
+fn an_update_gives_the_vertical_sync_back() {
+    let home = home();
+    let file = home.dir.path().join("Roaming/CitizenFX/gta5_settings.xml");
+    let record = home.dir.path().join("dados/modo-leve-fivem.json");
+    let original = fs::read_to_string(&file).unwrap();
+    let (on, off) = (r#"<VSync value="1" />"#, r#"<VSync value="0" />"#);
+    assert!(original.contains(on));
+    let by_older_version = |only_sync: bool| {
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        let light = fs::read_to_string(&file).unwrap();
+        let text = if only_sync { &original } else { &light }.replace(on, off);
+        let current = &mut saved["files"][0]["current"];
+        let items = current["items"].as_array_mut().unwrap();
+        if only_sync {
+            items.clear();
+        }
+        items.push(serde_json::json!({"section": "video", "key": "VSync", "old": "1", "new": "0"}));
+        current["content"] = serde_json::json!(text.as_bytes());
+        fs::write(&record, saved.to_string()).unwrap();
+        fs::write(&file, text).unwrap();
+        light
+    };
+    let id = GameId::FiveM;
+
+    home.engine.install(&id, Level::Lighter).unwrap();
+    let light = by_older_version(false);
+    home.open.lock().unwrap().push("FiveM_GTAProcess.exe");
+    assert!(!home.engine.keep_light(), "com o jogo aberto, não mexe");
+    home.close_games();
+    assert!(home.engine.keep_light());
+    assert_eq!(fs::read_to_string(&file).unwrap(), light);
+    assert_eq!(game(&home, &id).level, Some(Level::Lighter));
+    assert!(!home.engine.keep_light(), "uma vez basta");
+    home.engine.undo(&id).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
 }
 
 /// A medição de antes do modo leve só indica por onde começar.

@@ -70,7 +70,7 @@ fn lightens_and_goes_back_to_the_same_bytes() {
     light.apply(&game, Level::Lighter, Some(8)).unwrap();
     let now = fs::read_to_string(&path).unwrap();
     for line in [
-        "bUseVSync=False",
+        "bUseVSync=True",
         "FrameRateLimit=60.000000",
         "sg.ResolutionQuality=85",
         "sg.ViewDistanceQuality=0",

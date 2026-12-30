@@ -7,8 +7,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{io, path::PathBuf};
 
-const HIGH_PERFORMANCE: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
-const ULTIMATE_PERFORMANCE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// Do mesmo jeito que o Gerenciador de Tarefas marca um programa pausado. Os 8 bytes finais são a
 /// data, que ele só mostra.
@@ -20,7 +18,8 @@ const SELF: &str = "RodaLeve";
 pub const HIDDEN: &str = "--vigia";
 const STARTUP: &str = "abrir-sozinho";
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-const FAST_WINDOW: &str = "SwapEffectUpgradeEnable";
+/// Onde fica o caminho que os jogos em janela usam para desenhar.
+const WINDOWED: &str = "DirectXUserGlobalSettings";
 const STRONG_GPU: &str = "GpuPreference";
 
 /// Pesam na inicialização e ninguém sente falta: abrem normalmente quando a pessoa quiser.
@@ -131,14 +130,20 @@ fn with_setting(text: &str, name: &str, value: &str) -> String {
 /// O ajuste já vale o que se quer?
 fn already(slot: &Slot, now: Option<&Value>, wanted: &Value) -> bool {
     match (slot, now) {
-        (Slot::PowerPlan, Some(Value::Text(plan))) => {
-            [HIGH_PERFORMANCE, ULTIMATE_PERFORMANCE].contains(&plan.as_str())
-        }
         // Número ímpar no começo: pausado, qualquer que seja a data.
         (_, Some(Value::Bytes(bytes))) => bytes.first().is_some_and(|first| first % 2 == 1),
         // O modo de jogo já vem ligado quando ninguém mexeu nele.
         (Slot::User { name, .. }, None) => name == "AutoGameModeEnabled",
         (_, now) => now == Some(wanted),
+    }
+}
+
+/// Ajustes que o RodaLeve ligava até a 0.5.0. O plano de energia máximo não deixava o processador
+/// descansar nem com o RodaLeve fechado, e o outro mudava como os jogos em janela usam a placa.
+fn retired(change: &Change) -> bool {
+    match &change.slot {
+        Slot::PowerPlan => true,
+        Slot::User { name, .. } => name == WINDOWED,
     }
 }
 
@@ -199,15 +204,6 @@ impl Monster {
         };
         let capture = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
         let mut plans = vec![
-            Plan {
-                suggested: !self.system.is_laptop(),
-                ..plan(
-                    "energia",
-                    "Energia no máximo",
-                    "O processador para de economizar no meio do jogo. Gasta um pouco mais de luz.",
-                    vec![(Slot::PowerPlan, Value::Text(HIGH_PERFORMANCE.to_owned()))],
-                )
-            },
             plan(
                 "gravacao",
                 "Parar a gravação escondida",
@@ -239,25 +235,6 @@ impl Monster {
                 )],
             ),
         ];
-        let slot = Slot::User {
-            key: DIRECTX.to_owned(),
-            name: "DirectXUserGlobalSettings".to_owned(),
-        };
-        let now = match self.system.read(&slot) {
-            Ok(Some(Value::Text(text))) => text,
-            _ => String::new(),
-        };
-        let wanted = if now.contains(&format!("{FAST_WINDOW}=1")) {
-            now
-        } else {
-            with_setting(&now, FAST_WINDOW, "1")
-        };
-        plans.push(plan(
-            "janela",
-            "Jogo em janela pelo caminho rápido",
-            "No Windows 11, jogos em janela sem borda respondem mais rápido. No Windows 10 não muda nada.",
-            vec![(slot, Value::Text(wanted))],
-        ));
         if let Some(program) = &self.program {
             plans.push(plan(
                 STARTUP,
@@ -410,11 +387,29 @@ impl Monster {
         Ok(())
     }
 
-    /// Volta tudo. O que o Windows recusar fica registrado para tentar de novo.
+    /// Desfaz o que uma versão antiga ligou e esta não liga mais. O resto continua ligado.
+    pub fn retire(&self) -> Result<Vec<String>> {
+        self.revert(retired)
+    }
+
+    /// Volta tudo.
     pub fn turn_off(&self) -> Result<Vec<String>> {
+        self.revert(|_| true)
+    }
+
+    /// Volta os escolhidos. O que o Windows recusar fica registrado para tentar de novo.
+    fn revert(&self, which: impl Fn(&Change) -> bool) -> Result<Vec<String>> {
+        let record = self.record()?;
+        if !record.iter().any(&which) {
+            return Ok(Vec::new());
+        }
         let mut problems = Vec::new();
         let mut left = Vec::new();
-        for change in self.record()? {
+        for change in record {
+            if !which(&change) {
+                left.push(change);
+                continue;
+            }
             let result = self.system.read(&change.slot).and_then(|now| {
                 // A pessoa trocou depois: a escolha dela fica.
                 if now.as_ref() != Some(&change.new) {

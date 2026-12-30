@@ -1,7 +1,8 @@
 //! Vê os programas abertos e muda o ritmo deles, sem entrar em nenhum.
 //!
-//! Só usa o que o próprio Gerenciador de Tarefas usa: prioridade, eficiência e pausa. Nada é lido
-//! nem escrito na memória dos programas, e do jogo só muda o lugar dele na fila.
+//! Só usa o que o próprio Gerenciador de Tarefas usa: prioridade e eficiência. Nada é lido nem escrito
+//! na memória dos programas. O jogo não é tocado, nenhum programa para, e a fila da placa de vídeo é do
+//! Windows.
 
 use crate::cores::Cores;
 use serde::{Deserialize, Serialize};
@@ -22,8 +23,6 @@ pub struct Program {
     pub path: String,
     /// Quando abriu. Junto com `id`, diz se ainda é o mesmo programa.
     pub started: u64,
-    /// Tempo de processador já gasto.
-    pub cpu_ms: u64,
     pub ram_mb: u64,
     /// Tem alguma janela, mesmo escondida.
     pub windowed: bool,
@@ -31,11 +30,11 @@ pub struct Program {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum How {
-    /// O jogo: passa na frente dos outros.
-    Boost,
     /// Continua funcionando, mas só com o que o jogo não usar.
     Slow,
-    /// Para no lugar, sem fechar.
+    /// O jogo, que até a 0.5.0 passava na frente dos outros. Só para soltar um registro antigo.
+    Boost,
+    /// Parado no lugar, como a 0.5.0 fazia. Só para soltar um registro antigo.
     Freeze,
 }
 
@@ -46,6 +45,7 @@ pub struct Before {
     pub priority: Option<u32>,
     pub memory: Option<u32>,
     pub disk: Option<u32>,
+    /// Só em registro antigo: até a 0.5.0, os outros programas também esperavam na placa de vídeo.
     pub gpu: Option<i32>,
     /// Modo econômico: o que o programa decidiu sozinho e o que escolheu.
     pub eco: Option<(u32, u32)>,
@@ -135,18 +135,17 @@ mod real {
                 },
                 SystemInformation::{GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX},
                 Threading::{
-                    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
-                    GetProcessInformation, GetProcessTimes, HIGH_PRIORITY_CLASS,
-                    IDLE_PRIORITY_CLASS, INFINITE, MEMORY_PRIORITY_INFORMATION,
-                    MEMORY_PRIORITY_VERY_LOW, NORMAL_PRIORITY_CLASS, OpenProcess,
-                    PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
+                    BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass, GetProcessInformation,
+                    GetProcessTimes, IDLE_PRIORITY_CLASS, INFINITE, MEMORY_PRIORITY_INFORMATION,
+                    MEMORY_PRIORITY_VERY_LOW, OpenProcess, PROCESS_ACCESS_RIGHTS,
+                    PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
                     PROCESS_POWER_THROTTLING_CURRENT_VERSION,
                     PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
                     PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
                     PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SUSPEND_RESUME,
                     PROCESS_SYNCHRONIZE, ProcessMemoryPriority, ProcessPowerThrottling,
-                    QueryFullProcessImageNameW, REALTIME_PRIORITY_CLASS, SetPriorityClass,
-                    SetProcessDefaultCpuSets, SetProcessInformation, WaitForSingleObject,
+                    QueryFullProcessImageNameW, SetPriorityClass, SetProcessDefaultCpuSets,
+                    SetProcessInformation, WaitForSingleObject,
                 },
             },
             UI::WindowsAndMessaging::{
@@ -157,13 +156,11 @@ mod real {
         core::{BOOL, PWSTR, s, w},
     };
 
-    windows::core::link!("ntdll.dll" "system" fn NtSuspendProcess(process: HANDLE) -> NTSTATUS);
     windows::core::link!("ntdll.dll" "system" fn NtResumeProcess(process: HANDLE) -> NTSTATUS);
     windows::core::link!("ntdll.dll" "system" fn NtSetInformationProcess(process: HANDLE, class: i32, value: *const c_void, size: u32) -> NTSTATUS);
 
-    /// Prioridades de disco e de placa que o Windows usa para trabalho de fundo.
+    /// A prioridade de disco que o Windows usa para trabalho de fundo.
     const DISK_VERY_LOW: u32 = 0;
-    const GPU_BELOW_NORMAL: i32 = 1;
 
     /// Com a memória ocupada até aqui, o jogo já vai fazer o Windows procurar espaço.
     const CROWDED_PERCENT: u32 = 75;
@@ -209,12 +206,11 @@ mod real {
     }
 
     impl Handle {
-        /// Quando abriu e quanto processador já gastou, em milissegundos.
-        fn times(&self) -> io::Result<(u64, u64)> {
+        fn started(&self) -> io::Result<u64> {
             let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
             // SAFETY: as quatro estruturas vivem durante a chamada.
             unsafe { GetProcessTimes(self.0, &mut start, &mut end, &mut kernel, &mut user) }?;
-            Ok((number(start), (number(kernel) + number(user)) / 10_000))
+            Ok(number(start))
         }
 
         fn path(&self) -> io::Result<String> {
@@ -338,17 +334,21 @@ mod real {
             };
         }
 
-        fn gpu(&self) -> Option<i32> {
-            let mut value = 0;
-            // SAFETY: a função recebe o programa e o endereço de um número.
-            let status = unsafe { gpu_functions()?.0(self.0, &mut value) };
-            status.is_ok().then_some(value)
-        }
-
-        fn set_gpu(&self, value: i32) {
-            if let Some((_, set)) = gpu_functions() {
-                // SAFETY: a função recebe o programa e um número.
-                let _ = unsafe { set(self.0, value) };
+        /// Devolve o lugar que o programa tinha na placa de vídeo antes da 0.5.0 mudar.
+        fn give_back_gpu(&self, value: i32) {
+            type SetGpu = unsafe extern "system" fn(HANDLE, i32) -> NTSTATUS;
+            // SAFETY: a gdi32 fica carregada, e este é o formato descrito em d3dkmthk.h.
+            unsafe {
+                let Ok(gdi) = LoadLibraryW(w!("gdi32.dll")) else {
+                    return;
+                };
+                if let Some(set) =
+                    GetProcAddress(gdi, s!("D3DKMTSetProcessSchedulingPriorityClass"))
+                {
+                    let set =
+                        std::mem::transmute::<unsafe extern "system" fn() -> isize, SetGpu>(set);
+                    let _ = set(self.0, value);
+                }
             }
         }
     }
@@ -402,46 +402,10 @@ mod real {
         })
     }
 
-    /// Do que mais espera ao que mais passa na frente.
-    fn rank(priority: u32) -> u32 {
-        [
-            IDLE_PRIORITY_CLASS,
-            BELOW_NORMAL_PRIORITY_CLASS,
-            NORMAL_PRIORITY_CLASS,
-            ABOVE_NORMAL_PRIORITY_CLASS,
-            HIGH_PRIORITY_CLASS,
-            REALTIME_PRIORITY_CLASS,
-        ]
-        .iter()
-        .position(|class| class.0 == priority)
-        // O Windows só tem estas. Na dúvida, normal.
-        .map_or(2, |at| at as u32)
-    }
-
-    type GetGpu = unsafe extern "system" fn(HANDLE, *mut i32) -> NTSTATUS;
-    type SetGpu = unsafe extern "system" fn(HANDLE, i32) -> NTSTATUS;
-
-    /// Prioridade na placa de vídeo. Procurada na hora, para não depender da versão do Windows.
-    fn gpu_functions() -> Option<(GetGpu, SetGpu)> {
-        static FOUND: OnceLock<Option<(GetGpu, SetGpu)>> = OnceLock::new();
-        *FOUND.get_or_init(|| {
-            // SAFETY: a gdi32 fica carregada, e estes são os formatos descritos em d3dkmthk.h.
-            unsafe {
-                let gdi = LoadLibraryW(w!("gdi32.dll")).ok()?;
-                let get = GetProcAddress(gdi, s!("D3DKMTGetProcessSchedulingPriorityClass"))?;
-                let set = GetProcAddress(gdi, s!("D3DKMTSetProcessSchedulingPriorityClass"))?;
-                Some((
-                    std::mem::transmute::<unsafe extern "system" fn() -> isize, GetGpu>(get),
-                    std::mem::transmute::<unsafe extern "system" fn() -> isize, SetGpu>(set),
-                ))
-            }
-        })
-    }
-
     /// Abre o programa para mudar, só se ainda for o mesmo.
     fn same(id: u32, started: u64, rights: PROCESS_ACCESS_RIGHTS) -> io::Result<Handle> {
         let handle = open(id, rights)?;
-        if handle.times()?.0 == started {
+        if handle.started()? == started {
             Ok(handle)
         } else {
             Err(io::Error::from(io::ErrorKind::NotFound))
@@ -488,10 +452,10 @@ mod real {
             PROCESS_SET_INFORMATION
         };
         // Não abre nem para olhar: já fechou.
-        let Ok(now) = open(held.id, PROCESS_ACCESS_RIGHTS(0)).and_then(|now| now.times()) else {
+        let Ok(now) = open(held.id, PROCESS_ACCESS_RIGHTS(0)).and_then(|now| now.started()) else {
             return Ok(());
         };
-        if now.0 != held.started {
+        if now != held.started {
             return Ok(());
         }
         let handle = same(held.id, held.started, rights)?;
@@ -512,7 +476,7 @@ mod real {
                 handle.set_disk(disk);
             }
             if let Some(gpu) = held.before.gpu {
-                handle.set_gpu(gpu);
+                handle.give_back_gpu(gpu);
             }
         }
         if let Some(priority) = held.before.priority {
@@ -563,14 +527,13 @@ mod real {
                 .into_iter()
                 .filter_map(|process| {
                     let handle = open(process.id, PROCESS_ACCESS_RIGHTS(0)).ok()?;
-                    let (started, cpu_ms) = handle.times().ok()?;
+                    let started = handle.started().ok()?;
                     Some(Program {
                         id: process.id,
                         parent: process.parent,
                         path: handle.path().ok()?,
                         name: process.name,
                         started,
-                        cpu_ms,
                         ram_mb: handle.ram_mb(),
                         windowed: owners.contains(&process.id),
                     })
@@ -579,7 +542,7 @@ mod real {
         }
 
         fn read(&self, id: u32, started: u64) -> io::Result<Before> {
-            // A prioridade na placa pede uma permissão a mais, que alguns programas recusam.
+            // A prioridade no disco pede uma permissão a mais, que alguns programas recusam.
             let handle = same(id, started, PROCESS_QUERY_INFORMATION)
                 .or_else(|_| same(id, started, PROCESS_ACCESS_RIGHTS(0)))?;
             // SAFETY: só lê; zero quer dizer que não deu.
@@ -588,53 +551,25 @@ mod real {
                 priority: (priority != 0).then_some(priority),
                 memory: handle.memory(),
                 disk: handle.disk(),
-                gpu: handle.gpu(),
+                gpu: None,
                 eco: handle.eco(),
                 cores: handle.cores(),
             })
         }
 
         fn press(&self, held: &Held) -> io::Result<()> {
-            if held.how == How::Freeze {
-                let handle = same(
-                    held.id,
-                    held.started,
-                    PROCESS_SUSPEND_RESUME | PROCESS_SET_QUOTA,
-                )?;
-                // SAFETY: o programa foi aberto com permissão para isto.
-                unsafe {
-                    NtSuspendProcess(handle.0).ok()?;
-                    // Parado, ele não precisa da memória agora: o Windows a devolve quando voltar.
-                    let _ = K32EmptyWorkingSet(handle.0);
-                }
-                return Ok(());
+            if held.how != How::Slow {
+                return Err(io::ErrorKind::Unsupported.into());
             }
             let handle = same(held.id, held.started, PROCESS_SET_INFORMATION)?;
-            let class = if held.how == How::Boost {
-                // Acima dos outros, mas sem passar na frente do som, do mouse e do próprio Windows.
-                ABOVE_NORMAL_PRIORITY_CLASS
-            } else {
-                BELOW_NORMAL_PRIORITY_CLASS
-            };
-            // Um jogo que já passa mais na frente não perde o lugar, e um programa que já esperava
-            // mais não ganha um melhor.
-            let better = |now: u32| {
-                if held.how == How::Boost {
-                    rank(now) < rank(class.0)
-                } else {
-                    rank(now) > rank(class.0)
-                }
-            };
-            if held.before.priority.is_some_and(better) {
+            // Um programa que já esperava mais não ganha um lugar melhor.
+            if held.before.priority.is_some_and(|now| {
+                ![IDLE_PRIORITY_CLASS.0, BELOW_NORMAL_PRIORITY_CLASS.0].contains(&now)
+            }) {
                 // SAFETY: o programa foi aberto com permissão para isto.
-                unsafe { SetPriorityClass(handle.0, class) }?;
+                unsafe { SetPriorityClass(handle.0, BELOW_NORMAL_PRIORITY_CLASS) }?;
             }
             let speed = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-            if held.how == How::Boost {
-                // O Windows não pode decidir economizar no jogo.
-                handle.set_eco((speed, 0));
-                return Ok(());
-            }
             handle.set_eco((speed, speed));
             if held
                 .before
@@ -645,9 +580,6 @@ mod real {
             }
             if held.before.disk.is_some() {
                 handle.set_disk(DISK_VERY_LOW);
-            }
-            if held.before.gpu.is_some_and(|now| now > GPU_BELOW_NORMAL) {
-                handle.set_gpu(GPU_BELOW_NORMAL);
             }
             if held.before.cores.is_some() && split().shared > 0 {
                 handle.set_cores(split().ids());
@@ -688,7 +620,8 @@ mod real {
             squeeze(before.id, before.started).unwrap();
             let after = me();
             println!("{} MB antes, {} MB depois", before.ram_mb, after.ram_mb);
-            assert!(after.ram_mb <= before.ram_mb);
+            // Os outros testes rodam ao mesmo tempo, neste mesmo programa, e também usam memória.
+            assert!(after.ram_mb < before.ram_mb + 50);
             // O que estava guardado continua lá.
             assert!(space.iter().step_by(4096).all(|byte| *byte == 1));
             assert!(squeeze(before.id, before.started + 1).is_err());

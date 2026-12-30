@@ -81,10 +81,30 @@ jobs:
           node app/teste-windows.mjs versao-velha.exe RodaLeve-instalador.exe "$version"
         shell: bash
 
+  # A 0.5.0 deixava ajustes que forçavam o PC. Instalar a nova por cima tem que desfazer sozinho.
+  vindo-da-050:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: RodaLeve-instalador
+      - run: |
+          curl -fsSL --retry 3 -o a-050.exe https://github.com/NyxPjct/RodaLeve-App/releases/download/v0.5.0/RodaLeve-instalador.exe
+          echo "a0531c890ec7d1b1674eff75e0d3a8be378a782ee2690d091deec0cb48826c1b  a-050.exe" | sha256sum -c
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          node app/teste-vindo-da-050.mjs a-050.exe RodaLeve-instalador.exe "$version"
+        shell: bash
+
   # Uma versão nova no Cargo.toml, já na main, vira uma versão publicada.
   publicar:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [testes, atualizacao]
+    needs: [testes, atualizacao, vindo-da-050]
     runs-on: ubuntu-latest
     concurrency: publicar
     permissions:

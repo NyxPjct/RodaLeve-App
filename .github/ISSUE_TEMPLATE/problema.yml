@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versão do RodaLeve
       description: Aparece no canto de baixo, à esquerda.
-      placeholder: "0.5.0"
+      placeholder: "0.5.1"
     validations:
       required: true
   - type: input
@@ -32,7 +32,7 @@ body:
   - type: textarea
     id: diario
     attributes:
-      label: Diário do programa
+      label: Relatório e diário do programa
       description: >-
-        Fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
+        No RodaLeve, em Peças do PC, clique em Copiar relatório e cole aqui. O diário fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
       render: text

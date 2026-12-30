@@ -8,7 +8,7 @@ use rodaleve_core::{
 };
 use std::os::windows::io::AsRawHandle;
 use windows::Win32::{
-    Foundation::HANDLE,
+    Foundation::{HANDLE, NTSTATUS},
     System::Threading::{PROCESS_CREATION_FLAGS, SetPriorityClass},
 };
 
@@ -113,24 +113,47 @@ fn wait() {
     std::thread::sleep(std::time::Duration::from_millis(400));
 }
 
-fn hold(program: &Program, how: How) -> Held {
+fn hold(program: &Program) -> Held {
     Held {
         id: program.id,
         started: program.started,
         name: program.name.clone(),
-        how,
+        how: How::Slow,
         before: desk::Windows.read(program.id, program.started).unwrap(),
     }
 }
 
-const HIGH: u32 = 0x80;
+const NORMAL: u32 = 0x20;
 const IDLE: u32 = 0x40;
 const BELOW: u32 = 0x4000;
-const ABOVE: u32 = 0x8000;
+
+windows::core::link!("ntdll.dll" "system" fn NtSuspendProcess(process: HANDLE) -> NTSTATUS);
+
+impl Counter {
+    fn set_priority(&self, priority: u32) {
+        let handle = HANDLE(self.child.as_raw_handle());
+        // SAFETY: o programa é nosso e continua aberto.
+        unsafe { SetPriorityClass(handle, PROCESS_CREATION_FLAGS(priority)) }.unwrap();
+    }
+
+    /// Para o programa, como a 0.5.0 fazia, e devolve o registro que ela deixava.
+    fn freeze(&self) -> Held {
+        let held = Held {
+            how: How::Freeze,
+            ..hold(&self.program())
+        };
+        // SAFETY: o programa é nosso e continua aberto.
+        unsafe { NtSuspendProcess(HANDLE(self.child.as_raw_handle())) }
+            .ok()
+            .unwrap();
+        held
+    }
+}
 
 #[test]
-fn slows_and_freezes_a_real_program_and_lets_it_go() {
+fn slows_a_real_program_and_lets_it_go() {
     let mut counter = Counter::new();
+    counter.set_priority(NORMAL);
     let desk = desk::Windows;
     println!("{:?}", desk.cores());
     let program = counter.program();
@@ -140,29 +163,20 @@ fn slows_and_freezes_a_real_program_and_lets_it_go() {
     let before = read();
     println!("{program:?} {before:?}");
 
-    for (how, class) in [(How::Slow, BELOW), (How::Boost, ABOVE)] {
-        let held = hold(&program, how);
-        desk.press(&held).unwrap();
-        println!("{how:?} {:?}", read());
-        assert_eq!(read().priority, Some(class));
-        desk.free(&held).unwrap();
-        assert_eq!(read(), before);
-    }
-
-    let frozen = hold(&program, How::Freeze);
-    desk.press(&frozen).unwrap();
+    let held = hold(&program);
+    desk.press(&held).unwrap();
+    println!("{:?}", read());
+    assert_eq!(read().priority, Some(BELOW));
+    let counted = counter.now();
     wait();
-    let stopped = counter.now();
-    wait();
-    assert_eq!(counter.now(), stopped, "parado de verdade");
-    desk.free(&frozen).unwrap();
-    wait();
-    assert_ne!(counter.now(), stopped, "voltou a andar");
+    assert_ne!(counter.now(), counted, "segurado, mas continua andando");
+    desk.free(&held).unwrap();
+    assert_eq!(read(), before);
 
     // O mesmo número em outro programa não é tocado.
     let other = Held {
         started: 1,
-        ..frozen.clone()
+        ..held.clone()
     };
     assert!(desk.press(&other).is_err());
     desk.free(&other).unwrap();
@@ -173,7 +187,7 @@ fn slows_and_freezes_a_real_program_and_lets_it_go() {
     for how in [How::Freeze, How::Slow, How::Boost] {
         let closed = Held {
             how,
-            ..frozen.clone()
+            ..held.clone()
         };
         desk.free(&closed)
             .unwrap_or_else(|error| panic!("{how:?}: {error}"));
@@ -181,36 +195,51 @@ fn slows_and_freezes_a_real_program_and_lets_it_go() {
     println!("{:?}", desk.front());
 }
 
-/// Um jogo que já se colocou acima não pode cair, e quem já espera mais não pode subir.
+/// Parar um programa trava quem espera por ele, e o jogo não é tocado: isto só existe em registro antigo.
 #[test]
-fn a_program_never_ends_up_with_a_worse_deal() {
-    for (priority, how) in [(HIGH, How::Boost), (IDLE, How::Slow)] {
-        let counter = Counter::new();
-        // SAFETY: o programa é nosso e continua aberto.
-        unsafe {
-            let handle = HANDLE(counter.child.as_raw_handle());
-            SetPriorityClass(handle, PROCESS_CREATION_FLAGS(priority)).unwrap();
-        }
-        let held = hold(&counter.program(), how);
-        assert_eq!(held.before.priority, Some(priority));
-        let now = || desk::Windows.read(held.id, held.started).unwrap().priority;
-        desk::Windows.press(&held).unwrap();
-        assert_eq!(now(), Some(priority));
-        desk::Windows.free(&held).unwrap();
-        assert_eq!(now(), Some(priority));
+fn never_stops_a_program_nor_touches_the_game() {
+    let counter = Counter::new();
+    let program = counter.program();
+    let before = desk::Windows.read(program.id, program.started).unwrap();
+    for how in [How::Freeze, How::Boost] {
+        let held = Held {
+            how,
+            ..hold(&program)
+        };
+        assert!(desk::Windows.press(&held).is_err());
     }
+    assert_eq!(
+        desk::Windows.read(program.id, program.started).unwrap(),
+        before
+    );
+    let counted = counter.now();
+    wait();
+    assert_ne!(counter.now(), counted);
 }
 
-/// O RodaLeve caiu com um programa parado: quem ficou esperando solta no mesmo instante.
+/// Quem já espera mais não pode ganhar um lugar melhor.
+#[test]
+fn a_program_that_waits_more_stays_there() {
+    let counter = Counter::new();
+    counter.set_priority(IDLE);
+    let held = hold(&counter.program());
+    assert_eq!(held.before.priority, Some(IDLE));
+    let now = || desk::Windows.read(held.id, held.started).unwrap().priority;
+    desk::Windows.press(&held).unwrap();
+    assert_eq!(now(), Some(IDLE));
+    desk::Windows.free(&held).unwrap();
+    assert_eq!(now(), Some(IDLE));
+}
+
+/// Atualizando da 0.5.0, um programa pode ter ficado parado: quem ficou esperando solta.
 #[test]
 fn a_frozen_program_does_not_outlive_us() {
     let counter = Counter::new();
     let mut us = Counter::new();
-    let frozen = hold(&counter.program(), How::Freeze);
+    let frozen = counter.freeze();
     let data = tempfile::tempdir().unwrap();
     let record = data.path().join("vigia-segurados.json");
     std::fs::write(&record, serde_json::to_vec(&[&frozen]).unwrap()).unwrap();
-    desk::Windows.press(&frozen).unwrap();
     wait();
     let stopped = counter.now();
 

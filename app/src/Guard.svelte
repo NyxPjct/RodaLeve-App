@@ -26,7 +26,6 @@
   const cares: { id: Care; name: string }[] = [
     { id: "leave", name: "Deixar em paz" },
     { id: "slow", name: "Segurar" },
-    { id: "stop", name: "Parar" },
   ];
   const size = (mb: number) =>
     mb >= 1024 ? `${(mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB` : `${mb} MB`;
@@ -94,21 +93,17 @@
     <div class={["now", { on: guard.on, playing: playing && !playing.away }]} role="status">
       {#if !guard.on}
         <p class="big">Desligado</p>
-        <p>Ligado, ele percebe quando qualquer jogo abre, passa a força do PC para ele e segura o resto.</p>
+        <p>Ligado, ele percebe quando qualquer jogo abre e segura os programas que gastam por trás. O jogo não é tocado.</p>
       {:else if playing?.away}
         <p class="big">{playing.name} aberto</p>
         <p>Você saiu do jogo, então os outros programas voltaram ao normal. Ao voltar, ele segura de novo.</p>
       {:else if playing}
-        <p class="big">{playing.name} com toda a força</p>
-        <p>
-          {count(playing.held.length)}{playing.freed_mb
-            ? ` e ${size(playing.freed_mb)} de memória para o jogo`
-            : ""}.
-        </p>
+        <p class="big">Jogando {playing.name}</p>
+        <p>{playing.held.length ? `${count(playing.held.length)}:` : "Nada para segurar agora."}</p>
         {#if playing.held.length}
           <ul class="held">
             {#each playing.held as item, index (index)}
-              <li>{item.name}, {item.how === "stop" ? "parado por trás" : "segurado"}</li>
+              <li>{item.name}</li>
             {/each}
           </ul>
         {/if}
@@ -123,9 +118,7 @@
     {#if last && !playing}
       <p>
         Última partida: {last.name}, {last.minutes < 1 ? "menos de 1 minuto" : `${last.minutes} min`}.
-        {#if last.held.length}Segurou {list.format(last.held)}{last.freed_mb
-            ? ` e deu ${size(last.freed_mb)} de memória para o jogo`
-            : ""}.{:else}Não havia nada para segurar.{/if}
+        {#if last.held.length}Segurou {list.format(last.held)}.{:else}Não havia nada para segurar.{/if}
         <button class="link" disabled={busy} onclick={() => run(() => markGame(last.exe, false))}>
           {last.name} não é um jogo
         </button>
@@ -154,8 +147,8 @@
       <details>
         <summary>Escolher o que fazer com cada programa ({guard.programs.length})</summary>
         <p class="weak">
-          Segurar: funciona só com o que o jogo não usar. Parar: congela o que trabalha por trás, e por isso o vídeo e
-          a música do navegador param até você sair do jogo. Nada é fechado.
+          Segurar: funciona só com o que o jogo não usar, e pode travar um pouco até você sair dele. Não segure o
+          programa de um controle, fone, mouse ou teclado: o aparelho pode falhar. Nada é fechado.
         </p>
         <ul class="programs">
           {#each guard.programs as program (program.exe)}
