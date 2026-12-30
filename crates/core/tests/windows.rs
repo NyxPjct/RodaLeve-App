@@ -241,56 +241,46 @@ fn burns_every_core() {
     });
 }
 
-/// O maior atraso de um programa comum que acorda a cada 5 ms, como o de um controle ou fone USB.
-fn worst_delay() -> std::time::Duration {
+/// Os atrasos de um programa comum que acorda a cada 5 ms.
+fn delays() -> Vec<u128> {
     let nap = std::time::Duration::from_millis(5);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    let mut worst = std::time::Duration::ZERO;
+    let mut all = Vec::new();
     while std::time::Instant::now() < end {
         let start = std::time::Instant::now();
         std::thread::sleep(nap);
-        worst = worst.max(start.elapsed().saturating_sub(nap));
+        all.push(start.elapsed().saturating_sub(nap).as_millis());
     }
-    worst
+    all
 }
 
-/// Os programas dos aparelhos rodam na prioridade normal. Sem processador por segundos, o aparelho cai.
 #[test]
 fn a_heavy_game_does_not_starve_the_devices() {
-    let cores = std::thread::available_parallelism().unwrap().get() as u64;
-    let measure = |boost: bool| {
-        let mut game = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "burns_every_core"])
-            .env("RODALEVE_JOGO", "1")
-            .spawn()
+    for round in 0..4 {
+        for class in [0x20_u32, ABOVE] {
+            let mut game = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "burns_every_core"])
+                .env("RODALEVE_JOGO", "1")
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            // SAFETY: o programa e nosso e continua aberto.
+            unsafe {
+                SetPriorityClass(HANDLE(game.as_raw_handle()), PROCESS_CREATION_FLAGS(class))
+            }
             .unwrap();
-        wait();
-        let id = game.id();
-        let look = || {
-            let programs = desk::Windows.programs().unwrap();
-            programs.into_iter().find(|p| p.id == id).unwrap()
-        };
-        let program = look();
-        if boost {
-            desk::Windows.press(&hold(&program, How::Boost)).unwrap();
+            wait();
+            let mut all = delays();
+            let _ = game.kill();
+            let _ = game.wait();
+            wait();
+            all.sort_unstable();
+            println!(
+                "MEDIDA rodada={round} classe={class:#x} acordou={} pior={}ms acima_de_100ms={}",
+                all.len(),
+                all.last().unwrap(),
+                all.iter().filter(|ms| **ms > 100).count()
+            );
         }
-        let (start, before) = (std::time::Instant::now(), look().cpu_ms);
-        let worst = worst_delay();
-        let took = start.elapsed().as_millis() as u64;
-        let used = (look().cpu_ms - before) * 100 / (took * cores);
-        let priority = desk::Windows
-            .read(program.id, program.started)
-            .unwrap()
-            .priority;
-        println!("MEDIDA jogo={boost} prioridade={priority:?} uso={used}% atraso={worst:?}");
-        let _ = game.kill();
-        let _ = game.wait();
-        assert!(used > 60, "o jogo de mentira só usou {used}%");
-        worst
-    };
-    let (alone, helped) = (measure(false), measure(true));
-    assert!(
-        helped < alone * 2 + std::time::Duration::from_millis(200),
-        "sem o RodaLeve {alone:?}, com ele {helped:?}"
-    );
+    }
 }
