@@ -257,6 +257,7 @@ fn worst_delay() -> std::time::Duration {
 /// Os programas dos aparelhos rodam na prioridade normal. Sem processador por segundos, o aparelho cai.
 #[test]
 fn a_heavy_game_does_not_starve_the_devices() {
+    let cores = std::thread::available_parallelism().unwrap().get() as u64;
     let measure = |boost: bool| {
         let mut game = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "burns_every_core"])
@@ -265,18 +266,29 @@ fn a_heavy_game_does_not_starve_the_devices() {
             .unwrap();
         wait();
         let id = game.id();
-        let programs = desk::Windows.programs().unwrap();
-        let program = programs.into_iter().find(|p| p.id == id).unwrap();
+        let look = || {
+            let programs = desk::Windows.programs().unwrap();
+            programs.into_iter().find(|p| p.id == id).unwrap()
+        };
+        let program = look();
         if boost {
             desk::Windows.press(&hold(&program, How::Boost)).unwrap();
         }
+        let (start, before) = (std::time::Instant::now(), look().cpu_ms);
         let worst = worst_delay();
+        let took = start.elapsed().as_millis() as u64;
+        let used = (look().cpu_ms - before) * 100 / (took * cores);
+        let priority = desk::Windows
+            .read(program.id, program.started)
+            .unwrap()
+            .priority;
+        println!("MEDIDA jogo={boost} prioridade={priority:?} uso={used}% atraso={worst:?}");
         let _ = game.kill();
         let _ = game.wait();
+        assert!(used > 60, "o jogo de mentira só usou {used}%");
         worst
     };
     let (alone, helped) = (measure(false), measure(true));
-    println!("ATRASO sem o RodaLeve: {alone:?}; com o RodaLeve: {helped:?}");
     assert!(
         helped < alone * 2 + std::time::Duration::from_millis(200),
         "sem o RodaLeve {alone:?}, com ele {helped:?}"
