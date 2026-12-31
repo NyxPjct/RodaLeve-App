@@ -1,4 +1,4 @@
-// O que os testes no Windows de verdade usam para mexer no RodaLeve como uma pessoa.
+// O que os testes no Windows de verdade usam para mexer no programa como uma pessoa.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,21 +7,24 @@ import { setTimeout as sleep } from "node:timers/promises";
 const DEBUG = 9333;
 const local = process.env.LOCALAPPDATA;
 const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
-export const program = join(local, "RodaLeve", "RodaLeve.exe");
+export const program = join(local, "Smoth RunVoice", "SmothRunVoice.exe");
+/** Onde ficava até a 0.6.0, com o nome antigo. */
+export const oldProgram = join(local, "RodaLeve", "RodaLeve.exe");
 export const data = join(local, "io.github.rodaleve");
 
 // Os avisos aparecem na página da conferência, sem precisar abrir o diário.
 export const say = (text) => console.log(`::notice::${text}`);
 export const shell = (command) =>
   execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
-export const installed = () => shell(`(Get-Item '${program}').VersionInfo.ProductVersion`);
-/** Os RodaLeve abertos, sem contar o segundo programa, que só solta o que ficou seguro. */
+export const installed = (path = program) => shell(`(Get-Item '${path}').VersionInfo.ProductVersion`);
+/** Os Smoth RunVoice abertos, sem contar o segundo programa, que só solta o que ficou seguro. */
 export const running = () =>
   shell(
-    `@(Get-CimInstance Win32_Process -Filter "Name='RodaLeve.exe'" | Where-Object CommandLine -NotMatch '--solta').ProcessId -join ' '`,
+    `@(Get-CimInstance Win32_Process -Filter "Name='SmothRunVoice.exe'" | Where-Object CommandLine -NotMatch '--solta').ProcessId -join ' '`,
   )
     .split(" ")
     .filter(Boolean);
+/** O registro do vigia tem o nome antigo do programa. */
 export const startsWithWindows = () =>
   shell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').RodaLeve`);
 export const powerPlan = () => shell("powercfg /getactivescheme").match(/[0-9a-f-]{36}/i)?.[0];
@@ -47,18 +50,18 @@ export async function until(what, seconds, action) {
   throw new Error(`Não aconteceu em ${seconds} s: ${what}. ${last ?? ""}`);
 }
 
-export function open() {
+export function open(path = program) {
   const file = openSync(spoken, "a");
-  spawn(program, [], { detached: true, stdio: ["ignore", file, file] }).unref();
+  spawn(path, [], { detached: true, stdio: ["ignore", file, file] }).unref();
 }
 
 /** Fecha o que estiver aberto. Não haver nada para fechar não é um erro. */
 export async function close() {
-  shell("Stop-Process -Name RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue; exit 0");
+  shell("Stop-Process -Name SmothRunVoice, RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue; exit 0");
   await sleep(3000);
 }
 
-/** Roda `script` dentro da janela do RodaLeve, como se a pessoa tivesse clicado. */
+/** Roda `script` dentro da janela do programa, como se a pessoa tivesse clicado. */
 export async function inWindow(script) {
   const pages = await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json();
   const page = pages.find((one) => one.type === "page");
@@ -110,27 +113,29 @@ export async function readExam() {
 /** Desinstala e espera o programa sair do PC. */
 export async function uninstall() {
   await close();
-  execFileSync(join(local, "RodaLeve", "uninstall.exe"), ["/S"]);
+  execFileSync(join(local, "Smoth RunVoice", "uninstall.exe"), ["/S"]);
   // O desinstalador continua em uma cópia dele mesmo.
   await until("o programa sair do PC", 60, () => !existsSync(program));
   say("ok: desinstalou");
 }
 
-/** Roda o teste com a janela aberta para ele. Se falhar, mostra o que o RodaLeve deixou escrito. */
+/** Roda o teste com a janela aberta para ele. Se falhar, mostra o que o programa deixou escrito. */
 export async function run(test) {
   // Como administrador, que é o caso no GitHub, o WebView2 só aceita a porta de teste por aqui.
   const policy = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
   shell(`New-Item '${policy}' -Force | Out-Null;
-    Set-ItemProperty '${policy}' RodaLeve.exe '--remote-debugging-port=${DEBUG}'`);
+    foreach ($name in 'SmothRunVoice.exe', 'RodaLeve.exe') {
+      Set-ItemProperty '${policy}' $name '--remote-debugging-port=${DEBUG}'
+    }`);
   try {
     await test();
   } catch (error) {
     const read = (path) => (existsSync(path) ? readFileSync(path, "utf8").slice(-1500) : "(não existe)");
     const seen = shell(
-      `Get-CimInstance Win32_Process | Where-Object Name -Match 'RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
+      `Get-CimInstance Win32_Process | Where-Object Name -Match 'SmothRunVoice|RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
     );
     const windows = shell(
-      "Get-Process RodaLeve -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }; exit 0",
+      "Get-Process SmothRunVoice -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }; exit 0",
     );
     console.log(`Diário: ${read(join(data, "rodaleve.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
     console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}`);

@@ -1,5 +1,5 @@
 // Joga em um ArcaneMP de mentira, em um Windows de verdade: confere se o modo leve muda a pasta certa, se o
-// vigia reconhece o jogo e quanto o RodaLeve gasta com ele aberto.
+// vigia reconhece o jogo e quanto o Smoth RunVoice gasta com ele aberto.
 //
 //   node teste-arcanemp.mjs <instalador> <versão> [--so-mede]
 //
@@ -84,11 +84,11 @@ async function play() {
   await until("o jogo ficar na frente", 30, () => front() === "ArcaneMPLauncher");
 }
 
-/** Tudo o que é do RodaLeve: os dois programas e as partes da janela. */
+/** Tudo o que é do Smoth RunVoice: os dois programas e as partes da janela. */
 function footprint() {
   return JSON.parse(
     shell(`
-      $ids = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'RodaLeve.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match 'rodaleve') } | ForEach-Object ProcessId)
+      $ids = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'SmothRunVoice.exe' -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match 'rodaleve') } | ForEach-Object ProcessId)
       $cpu = 0; $window = 0
       foreach ($p in Get-Process -Id $ids -ErrorAction SilentlyContinue) {
         $cpu += $p.TotalProcessorTime.TotalMilliseconds
@@ -108,7 +108,7 @@ async function measure() {
   const cpu = (after.cpu - before.cpu) / minutes;
   const share = (100 * cpu) / 60_000 / availableParallelism();
   say(
-    `RodaLeve ${version} com o ArcaneMP na frente: ${after.ram.toFixed(1)} MB de memória em ${after.all} programas ` +
+    `Smoth RunVoice ${version} com o ArcaneMP na frente: ${after.ram.toFixed(1)} MB de memória em ${after.all} programas ` +
       `(${after.window} da janela), ${Math.round(cpu)} ms de processador por minuto (${share.toFixed(2)}% deste PC)`,
   );
   return { ram: after.ram, share, window: after.window };
@@ -145,7 +145,7 @@ await run(async () => {
 
   const changed = !readFileSync(ini).equals(settings);
   if (onlyMeasures) {
-    say(`RodaLeve ${version}: o modo leve ${changed ? "mudou" : "NÃO mudou"} a pasta do ArcaneMP`);
+    say(`Smoth RunVoice ${version}: o modo leve ${changed ? "mudou" : "NÃO mudou"} a pasta do ArcaneMP`);
   } else {
     const value = (path, key) => readFileSync(path, "latin1").match(new RegExp(`^${key}=(.*?)\\r?$`, "m"))?.[1];
     check(changed && value(ini, "sg.TextureQuality") === "0", "o modo leve mudou a pasta do ArcaneMP");
@@ -168,12 +168,12 @@ await run(async () => {
   if (onlyMeasures) {
     await sleep(65_000);
     await measure();
-    say(`RodaLeve ${version}: segurou ${held().join(", ") || "nada"} com o ArcaneMP na frente`);
+    say(`Smoth RunVoice ${version}: segurou ${held().join(", ") || "nada"} com o ArcaneMP na frente`);
   } else {
     await until("o vigia segurar o torrent", 20, () => held().includes("qbittorrent.exe"));
     check(!held().some((name) => /arcane/i.test(name)), "o vigia reconheceu o ArcaneMP e segurou só o torrent");
     await until("a janela sair da memória", 40, () => footprint().window === 0);
-    say("ok: a janela do RodaLeve saiu da memória sozinha");
+    say("ok: a janela do Smoth RunVoice saiu da memória sozinha");
     await sleep(60_000);
     const { ram, share } = await measure();
     check(ram < 20 && share < 0.5, "menos de 20 MB e de meio por cento do processador com o jogo aberto");

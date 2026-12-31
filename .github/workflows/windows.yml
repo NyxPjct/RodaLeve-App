@@ -25,12 +25,24 @@ jobs:
           Get-ChildItem hifi -Recurse -Include *.exe, *.cat | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name) $($s.Status) $($s.SignerCertificate.Subject)"
             [IO.File]::WriteAllBytes("$pwd\c.cer", $s.SignerCertificate.Export('Cert')); certutil -addstore TrustedPublisher c.cer | Out-Null }
           $exe = (Get-ChildItem hifi -Recurse -Filter *.exe | Select-Object -First 1).FullName
-          $p = Start-Process $exe -ArgumentList '-i','-h' -PassThru -WorkingDirectory (Split-Path $exe)
-          if (-not $p.WaitForExit(40000)) { "nao terminou"; Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" } } else { "saida $($p.ExitCode)" }
+          function Trust {
+            Get-ChildItem 'C:\Program Files\VB', 'C:\Program Files (x86)\VB', $env:TEMP, 'C:\Windows\System32\DriverStore\FileRepository', 'C:\Windows\System32\DriverStore\Temp' -Recurse -Include 'vb*.cat', '*hifi*.cat' -ErrorAction SilentlyContinue | ForEach-Object {
+              $s = Get-AuthenticodeSignature $_
+              "$($_.FullName) $($s.Status) $($s.SignerCertificate.Subject) $($s.SignerCertificate.Thumbprint)"
+              if ($s.SignerCertificate) { [IO.File]::WriteAllBytes("$pwd\c.cer", $s.SignerCertificate.Export('Cert')); certutil -addstore TrustedPublisher c.cer | Out-Null }
+            }
+          }
+          foreach ($i in 1..3) {
+            $p = Start-Process $exe -ArgumentList '-i','-h' -PassThru -WorkingDirectory (Split-Path $exe)
+            if ($p.WaitForExit(12000)) { "saida $($p.ExitCode)"; break }
+            "rodada $i nao terminou"; Trust
+            Stop-Process -Id $p.Id -Force; Get-Process rundll32 -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          Restart-Service AudioEndpointBuilder, AudioSrv -Force -ErrorAction Continue; Start-Service AudioSrv
           Start-Sleep 3
           Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Status) $($_.FriendlyName) $($_.Problem)" }
           target\debug\examples\som.exe lista
-          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 40
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Status) $($_.FriendlyName)" }
       - name: cabo
         if: always()
         run: |

@@ -127,8 +127,8 @@
         </p>
       {:else}
         <p>
-          É por ele que o jogo ouve a voz mudada. Instala uma vez só: clique no botão, responda “Sim” e “Instalar” quando
-          o Windows perguntar, e depois reinicie o PC.
+          É por ele que o jogo ouve a voz mudada. Instala uma vez só: clique no botão e responda “Sim” quando o Windows
+          perguntar. Em alguns PCs, é preciso reiniciar depois.
         </p>
       {/if}
       <div class="row">
