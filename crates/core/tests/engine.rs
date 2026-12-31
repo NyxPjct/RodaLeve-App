@@ -346,7 +346,7 @@ fn monster_mode_shows_the_guard_first() {
     );
 }
 
-/// Se um arquivo do RodaLeve não puder ser gravado, o resto volta ao normal do mesmo jeito.
+/// Se um arquivo do Smoth RunVoice não puder ser gravado, o resto volta ao normal do mesmo jeito.
 #[test]
 fn turning_off_goes_on_when_one_thing_fails() {
     let Home { dir, engine, .. } = home();

@@ -1,4 +1,4 @@
-//! Lógica do RodaLeve, sem interface.
+//! Lógica do Smoth RunVoice, sem interface.
 pub mod cores;
 pub mod crash;
 pub mod desk;

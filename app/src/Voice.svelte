@@ -127,8 +127,8 @@
         </p>
       {:else}
         <p>
-          É por ele que o jogo ouve a voz mudada. Instala uma vez só: clique no botão, responda “Sim” e “Instalar” quando
-          o Windows perguntar, e depois reinicie o PC.
+          É por ele que o jogo ouve a voz mudada. Instala uma vez só: clique no botão e responda “Sim” quando o Windows
+          perguntar. Em alguns PCs, é preciso reiniciar depois.
         </p>
       {/if}
       <div class="row">
@@ -248,7 +248,7 @@
         void run(() => chooseMic(mic));
       }}
     >
-      <option value="">O que o Windows usa{!voice.mic && voice.using ? ` (${voice.using})` : ""}</option>
+      <option value="">O que o Windows usa{!voice.mic && voice.using ? `: ${voice.using}` : ""}</option>
       {#each voice.mics as mic (mic.id)}<option value={mic.id}>{mic.name}</option>{/each}
       {#if voice.mic && !voice.mics.some((mic) => mic.id === voice?.mic)}
         <option value={voice.mic}>O que você escolheu, desligado agora</option>

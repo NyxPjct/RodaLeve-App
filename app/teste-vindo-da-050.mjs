@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  check, click, close, inWindow, installed, open, powerPlan, program, readExam, run, say, shell, startsWithWindows, text,
+  check, click, close, inWindow, installed, oldProgram, open, powerPlan, program, readExam, run, say, shell, startsWithWindows, text,
   turnOn, uninstall, until,
 } from "./teste-apoio.mjs";
 
@@ -23,12 +23,12 @@ await run(async () => {
   const before = windowed();
 
   execFileSync(oldInstaller, ["/S"]);
-  check(installed() === "0.5.0", "a 0.5.0 publicada instalou");
+  check(installed(oldProgram) === "0.5.0", "a 0.5.0 publicada instalou");
   // Na primeira vez, o WebView2 ainda está se preparando e às vezes não responde ao teste.
-  open();
+  open(oldProgram);
   await sleep(20_000);
   await close();
-  open();
+  open(oldProgram);
   await turnOn();
   check(powerPlan() === HIGH, "a 0.5.0 deixou a energia no máximo");
   check(windowed().includes("SwapEffectUpgradeEnable=1"), "e mudou os jogos em janela");
@@ -67,12 +67,12 @@ await run(async () => {
       : await inWindow(`document.querySelector("textarea").value`);
   console.log(report);
   check(
-    report.startsWith(`RodaLeve ${newVersion}`) && report.includes("JogoDeTeste.exe"),
+    report.startsWith(`Smoth RunVoice ${newVersion}`) && report.includes("JogoDeTeste.exe"),
     `o relatório saiu (${answer})`,
   );
   check(!report.includes(process.env.USERNAME), "sem o nome da pessoa");
 
   execFileSync(program, ["--desfaz"]);
-  check(!startsWithWindows(), "desfazer tirou o RodaLeve da inicialização");
+  check(!startsWithWindows(), "desfazer tirou o Smoth RunVoice da inicialização");
   await uninstall();
 });

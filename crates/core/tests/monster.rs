@@ -426,8 +426,15 @@ fn a_new_name_still_starts_with_windows() {
     monster.keep_startup().unwrap();
     let new = Value::Text("\"C:\\Novo nome\\Novo nome.exe\" --vigia".into());
     assert_ne!(old, new);
-    assert_eq!(pc.windows.get("RodaLeve"), Some(new));
+    assert_eq!(pc.windows.get("RodaLeve"), Some(new.clone()));
     assert!(monster.turn_off().unwrap().is_empty());
+    assert_eq!(pc.windows.get("RodaLeve"), None);
+
+    // O instalador já tinha apontado para o novo.
+    pc.monster.turn_on(&["abrir-sozinho".into()]).unwrap();
+    pc.windows.set("RodaLeve", new);
+    monster.keep_startup().unwrap();
+    monster.turn_off().unwrap();
     assert_eq!(pc.windows.get("RodaLeve"), None);
 
     // A pessoa trocou por conta própria: a escolha dela fica.

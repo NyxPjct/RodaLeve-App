@@ -372,7 +372,7 @@ test("copia um relatório para mandar a quem vai ajudar", async () => {
   expect(await screen.findByText(/Relatório copiado/)).toBeVisible();
   const day = new Date("2026-12-29T22:14:05Z").toLocaleString("pt-BR");
   for (const line of [
-    "RodaLeve 0.5.1",
+    "Smoth RunVoice 0.5.1",
     "NVIDIA GeForce GTX 750 Ti",
     "Driver de 06/2022",
     `${day}: a placa de vídeo parou de responder`,
@@ -653,7 +653,7 @@ test("voz: escolhe a voz, o ajuste fino e o microfone", async () => {
 
   const mic = screen.getByRole("combobox", { name: "Seu microfone de verdade" });
   expect(within(mic).getAllByRole("option").map((one) => one.textContent)).toEqual([
-    "O que o Windows usa (Microfone (Realtek))",
+    "O que o Windows usa: Microfone (Realtek)",
     "Microfone (Realtek)",
     "Headset",
   ]);

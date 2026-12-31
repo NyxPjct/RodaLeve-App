@@ -1,5 +1,7 @@
 # Modo Monstro: desenho
 
+O programa se chamava RodaLeve até a 0.6.0.
+
 Pedido em 2026-12-28: transformar o PC inteiro, e não só um jogo.
 
 ## O que faz
@@ -37,20 +39,20 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
 - **Nunca toca**: Windows, antivírus, antitrapaça, programa da placa de vídeo, o próprio jogo, o iniciador dele, lojas,
   nuvem e programa que não conhece (0.5.1).
 - **Alt+Tab** solta tudo na hora.
-- **Se o RodaLeve cair**, um segundo programa, que só espera por isso, lê o registro gravado antes de cada mudança e
-  solta tudo. Se os dois caírem, o RodaLeve solta quando abrir de novo.
+- **Se o Smoth RunVoice cair**, um segundo programa, que só espera por isso, lê o registro gravado antes de cada mudança e
+  solta tudo. Se os dois caírem, o Smoth RunVoice solta quando abrir de novo.
 - **Nunca melhora os outros**: um programa que já esperava mais continua assim.
 - **Se um programa recusar**, ele não insiste.
 
 ## O modo leve automático
 
 O jogo lê os ajustes só quando abre e grava os dele quando fecha. Por isso o modo leve entra com o jogo fechado, e não no
-momento em que ele abre: quando o RodaLeve abre, quando um jogo fecha e a cada 30 segundos sem jogo aberto. Desfazer em um jogo
+momento em que ele abre: quando o Smoth RunVoice abre, quando um jogo fecha e a cada 30 segundos sem jogo aberto. Desfazer em um jogo
 desliga o automático só nele.
 
 ## Supernova 5000 e Kaibam 777
 
-Pedido em 2026-12-30: uma placa de vídeo e um processador virtuais, para o RodaLeve ser um segundo computador dentro do PC.
+Pedido em 2026-12-30: uma placa de vídeo e um processador virtuais, para o Smoth RunVoice ser um segundo computador dentro do PC.
 
 Um programa não cria a força de uma placa ou de um processador. As duas peças são uma camada em cima das que existem. O jogo
 continua vendo o nome verdadeiro delas, e a tela só mostra o que acontece de verdade.
@@ -60,9 +62,9 @@ continua vendo o nome verdadeiro delas, e a tela só mostra o que acontece de ve
 - **Kaibam 777**: os programas segurados ficam nos núcleos econômicos ou, sem eles, em um quarto dos núcleos. Com menos de
   4 núcleos não há divisão. O jogo pode usar todos.
 - **Só os segurados são confinados.** Prender o Discord ou um programa desconhecido em poucos núcleos poderia cortar a voz.
-- **A fila da placa de vídeo é do Windows.** O RodaLeve não muda a prioridade de ninguém nela (0.5.1).
+- **A fila da placa de vídeo é do Windows.** O Smoth RunVoice não muda a prioridade de ninguém nela (0.5.1).
 
-## A meta de FPS
+## A meta de FPS (saiu na 0.7.0)
 
 Pedido em 2026-12-30: fazer o jogo desenhar mais rápido, sem queda nem travada.
 
@@ -91,16 +93,16 @@ desconectando. A causa não foi provada: faltam os registros daquele PC. Saiu tu
 - **Segurar programa desconhecido.** Medido no Windows, com o processador cheio, um programa segurado ficou até 5,5
   segundos sem rodar. O de um controle ou fone pode perder o aparelho assim.
 - **Parar partes do navegador.** Uma delas usa a placa de vídeo.
-- **Energia no máximo**, que valia até com o RodaLeve fechado, e **sincronização com a tela desligada**.
+- **Energia no máximo**, que valia até com o Smoth RunVoice fechado, e **sincronização com a tela desligada**.
 - **Prioridade do jogo.** Medido, não atrasou os outros programas, mas o ganho não paga o risco.
 
-O que o RodaLeve ligou é desfeito quando a versão nova abre. O que a pessoa mudou no AMD Software, só ela desfaz.
+O que o Smoth RunVoice ligou é desfeito quando a versão nova abre. O que a pessoa mudou no AMD Software, só ela desfaz.
 
 O exame lê os registros do Windows, e o relatório leva isso a quem vai ajudar.
 
-## O ArcaneMP e o RodaLeve mais leve (0.6)
+## O ArcaneMP e o Smoth RunVoice mais leve (0.6)
 
-Em 2026-12-31, a pessoa contou que o ArcaneMP também travava e pediu o Modo Monstro nele, sem o RodaLeve gastar processador
+Em 2026-12-31, a pessoa contou que o ArcaneMP também travava e pediu o Modo Monstro nele, sem o Smoth RunVoice gastar processador
 e memória.
 
 **O Modo Monstro não valia no ArcaneMP.** O jogo roda dentro do `ArcaneMPLauncher.exe`, e o vigia ignorava todo programa
@@ -113,7 +115,7 @@ terminado em "launcher". Os ajustes dele também ficam em outra pasta. Agora ele
 - **O tecido das roupas não é desligado**: isso derruba o jogo ao se teletransportar.
 - **Memória**: a mesma medição achou de 16,6 a 21 GB só do ArcaneMP. Com menos de 24 GB no PC, a página dele avisa.
 
-**O RodaLeve com o jogo aberto:**
+**O Smoth RunVoice com o jogo aberto:**
 
 - A janela é uma página da web e sai da memória depois de 10 segundos de jogo, menos no meio de uma medição, um download ou
   uma mudança.
@@ -132,8 +134,17 @@ vez de ficar lento.
 
 ## A atualização por dentro
 
-- O RodaLeve pergunta ao GitHub qual é a última versão quando a janela abre. Sem internet, não incomoda.
+- O Smoth RunVoice pergunta ao GitHub qual é a última versão quando a janela abre. Sem internet, não incomoda.
 - Só baixa quando a pessoa clica, só da página de versões do próprio repositório e só instala se o arquivo for igual ao que
   o GitHub registrou. Quem consegue publicar no repositório consegue publicar uma versão: a conta precisa de verificação
   em duas etapas.
 - Não atualiza com um jogo aberto. Os ajustes e o que há para desfazer continuam.
+
+## O menu com duas páginas (0.7)
+
+Em 2026-12-31, a pessoa pediu para tirar do menu as páginas dos jogos e deixar só o Modo Monstro, com um modificador de voz
+embaixo. Saíram a meta de FPS, a medição e o ampliador, que só existiam nelas, e com eles o PresentMon e o Magpie. O modo leve
+continua: o Modo Monstro liga, o vigia repõe e o mesmo botão desfaz. Sem a medição para dizer quando descer um nível, um PC
+muito abaixo do que o jogo pede já começa no mais leve que o jogo tem.
+
+O desenho do modificador está em [modificador de voz](modificador-de-voz.md).

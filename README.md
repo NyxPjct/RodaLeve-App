@@ -1,92 +1,105 @@
-# RodaLeve
+# Smoth RunVoice
 
-Programa gratuito e de código aberto que tira de um PC fraco tudo o que ele tem para jogar. Para Windows 10 e 11.
+A free, open-source Windows app with two jobs: it frees up a weak PC while you play, and it changes your voice in games
+that use a microphone. For Windows 10 and 11. The app itself is in Brazilian Portuguese.
 
-**[Baixar o RodaLeve](https://github.com/NyxPjct/RodaLeve-App/releases/latest/download/RodaLeve-instalador.exe)**, ou veja
-[todas as versões](https://github.com/NyxPjct/RodaLeve-App/releases). O Windows pode avisar que não conhece o programa,
-porque ele não tem assinatura paga: clique em **Mais informações** e em **Executar assim mesmo**. Depois disso, ele se
-atualiza por dentro.
+**[Download Smoth RunVoice](https://github.com/NyxPjct/RodaLeve-App/releases/latest/download/Smoth-RunVoice-Setup.exe)**,
+or see [all versions](https://github.com/NyxPjct/RodaLeve-App/releases). Windows may say it doesn't recognize the app,
+because it has no paid signature: click **More info**, then **Run anyway**. After that, it updates itself from the inside.
 
-- **Modo Monstro**: examina o PC peça por peça, diz o que arrumar primeiro e prepara o Windows e os jogos
-  com um clique.
-- **Vigia dos jogos**: percebe que um jogo abriu, qualquer um, e segura os programas que gastam por trás. Quando
-  você sai do jogo, tudo volta ao normal.
-- **Supernova 5000 e Kaibam 777**: a placa de vídeo e o processador virtuais do RodaLeve. São uma camada em cima
-  das peças de verdade: tiram o máximo delas para o jogo, e não criam força nova.
-- **Leve de verdade**: com o jogo aberto, a janela do RodaLeve sai da memória sozinha. Só o vigia continua.
-- **Modo leve automático**: deixa o jogo mais leve antes de ele abrir e coloca de volta se o jogo trocar.
-- **Meta de FPS**: você escolhe quantos quadros por segundo quer e mede. O RodaLeve vê se quem segura é a placa de
-  vídeo, o processador ou um limite de FPS, escolhe o próximo ajuste e coloca quando o jogo fecha.
-- **Atualização por dentro**: avisa quando sai versão nova e instala com um clique.
+> Until version 0.6.0 this app was called **RodaLeve**. Updating replaces the old one and keeps your settings.
 
-Outro clique desfaz tudo.
+## Monster Mode (Modo Monstro)
 
-| Jogo | O que o RodaLeve faz | Servidores |
-|---|---|---|
-| FiveM | Muda as configurações do FiveM | Deve valer em todos, ainda não testado |
-| GTA V (Legacy) | Muda as configurações do GTA V | GTA V normal |
-| ArcaneMP | Muda as configurações do ArcaneMP, que são separadas das do Hogwarts Legacy | Deve valer em todos, ainda não testado |
-| Hogwarts Legacy | Muda as configurações do jogo | Jogo normal |
-| Jogos feitos na Unreal | Muda as mesmas opções do menu do jogo, depois que ele abriu uma vez | Deve valer em todos, ainda não testado |
-| Qualquer jogo | O vigia segura o que gasta por trás. O [Magpie](https://github.com/Blinue/Magpie) amplia uma janela pequena | Vale em todos |
+One click prepares Windows and your games. Another click puts everything back.
 
-O GTA V Enhanced ainda não é compatível.
+- **PC checkup**: looks at each part, reads the errors Windows wrote down, and tells you what to fix first.
+- **Game watcher**: notices when any game opens and holds back the programs that are busy in the background. When you
+  leave the game, they go back to normal.
+- **Automatic light mode**: lowers the graphics settings before the game opens, and puts them back in place if the game
+  changes them. Works with FiveM, GTA V (Legacy), ArcaneMP, Hogwarts Legacy and Unreal Engine games you have opened at
+  least once. GTA V Enhanced isn't supported yet.
+- **Supernova 5000 and Kaibam 777**: the app's "virtual" graphics card and processor. They are a layer on top of your real
+  parts: they get the most out of them, and they don't create new power.
+- **Out of the way**: while you play, the window leaves memory and only the small watcher stays.
 
-## O que esperar
+## Voice changer (Modificador de voz)
 
-- A Supernova 5000 não vira uma placa mais cara. Quem desenha o jogo continua sendo a placa do seu PC.
-- A imagem fica mais feia. É daí que vem o ganho.
-- Um PC muito abaixo do mínimo do jogo continua sem rodar bem. O RodaLeve avisa antes.
-- Um servidor pesado continua pesado.
-- A meta é um alvo, não uma promessa. Quando não há mais o que cortar, o RodaLeve diz isso e qual peça segura.
-- O botão **Medir agora** mostra o ganho real no seu PC.
-- Ele ainda foi pouco testado em PCs de verdade. [Conte como foi no seu](https://github.com/NyxPjct/RodaLeve-App/issues/new/choose).
+Other players hear your changed voice, in games and on Discord.
 
-## O que ele muda no seu PC
+- **Ten voices**: deep, monster, male, female, high, squirrel, robot, radio, cave and normal, with a slider to make each
+  one lower or higher.
+- **Everything happens on your PC.** Your voice is never recorded or sent anywhere by the app.
+- **Hear yourself first**: test any voice with headphones before you use it.
+- **Your real microphone comes back** when you turn it off, close the app, or shut down the PC.
 
-**Nos jogos:** só os arquivos de configuração na pasta do seu usuário. No Hogwarts Legacy e no ArcaneMP, ele
-também cria o `Engine.ini` se não existir. No ArcaneMP, muda também a segunda cópia que o jogo guarda dos ajustes. Ele guarda uma cópia antes de mexer, em
-`%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. Não altera os arquivos do jogo nem entra nele
-enquanto roda.
+To use it:
 
-**No Windows**, só o que você deixar marcado no Modo Monstro, e só para o seu usuário: gravação de jogos da
-Xbox, Modo de Jogo, transparência, programas que abrem sozinhos e o próprio
-RodaLeve abrindo com o Windows, para o vigia funcionar. Ele não troca driver, não faz overclock e não desliga
-antivírus nem serviços. Em PC com duas placas de vídeo, pede ao Windows para abrir cada jogo na mais forte.
+1. Open **Modificador de voz** and click **Instalar microfone virtual**. Windows asks for permission once. If the virtual
+   microphone doesn't show up, restart the PC.
+2. Pick a voice and click **Ligar modificador** before you open the game.
+3. In the game, leave the microphone on **Default**. If it only shows a list, pick **CABLE Output**.
 
-**Nos programas abertos**, só enquanto o jogo está na frente: navegador, torrent, Office e outros que sabidamente gastam
-por trás esperam a vez, em poucos núcleos do processador. Com a memória quase cheia, sai dela o que eles não estão
-usando. Nada é fechado nem parado, e um segundo programa pequeno solta tudo se o RodaLeve cair. Ele não toca no jogo, no
-Windows, no antivírus, no antitrapaça, no programa da placa de vídeo nem em programa que não conhece. Você escolhe o que
-fazer com cada um.
+The virtual microphone is [VB-CABLE](https://www.vb-cable.com), made by VB-Audio. It is donationware: free to use, and you can
+support its author on that page. It isn't part of this repository. The app downloads it from VB-Audio's own site and
+checks the file before opening it.
 
-**No exame**, ele lê os erros que o Windows anotou e as quedas que os jogos da Unreal gravaram nos últimos 7 dias. De cada
-queda, só usa o motivo, a duração, a placa e a memória livre. Isso só sai do PC se você copiar o relatório e mandar para
-alguém.
+## What to expect
 
-Para desfazer, clique em **Voltar tudo ao que era**, no Modo Monstro. O desinstalador também oferece isso.
+- It doesn't turn your graphics card into a more expensive one. Your own card still draws the game.
+- Light mode makes the picture worse. That is where the extra speed comes from.
+- A PC far below a game's minimum still won't run it well, and a crowded server is still heavy.
+- The changed voice arrives slightly late, by less than a tenth of a second.
+- Some games have rules about voice changers. Check the rules of the server you play on, and don't use it to pretend to
+  be someone else.
+- It has been tested on real Windows machines in the cloud, with simulated games and microphones, and on few home PCs so far.
+  [Tell us how it went on yours](https://github.com/NyxPjct/RodaLeve-App/issues/new/choose).
 
-O medidor é o [PresentMon](https://github.com/GameTechDev/PresentMon), da Intel. Ele precisa da permissão
-de administrador do Windows. O PresentMon e o Magpie são baixados das páginas oficiais, em versão fixa e
-conferida.
+## What it changes on your PC
 
-**Na internet**, ele só fala com o GitHub: para ver se há versão nova quando abre e para baixar o que você pedir. Não
-envia dados seus nem do seu PC. Os detalhes estão na [política de segurança](.github/SECURITY.md).
+**In games:** only the settings files in your user folder. A copy is saved before any change, in
+`%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. It never changes the game's own files and never enters the game while
+it runs.
 
-## Como testar
+**In Windows:** only what you leave checked in Monster Mode, and only for your user: Xbox background recording, Game Mode,
+transparency, programs that start by themselves, and the app itself starting with Windows. On PCs with two graphics
+cards, it asks Windows to open each game on the stronger one. It doesn't replace drivers, overclock, or turn off your
+antivirus or Windows services.
 
-Siga o [guia de teste](docs/teste.md). O que mudou em cada versão está nas [novidades](CHANGELOG.md).
+**In open programs**, only while the game is in front: browsers, torrent clients, Office and others known to be heavy
+wait their turn. Nothing is closed or paused, and a second small program lets them go if the app crashes. It doesn't
+touch the game, Windows, antivirus, anti-cheat, or any program it doesn't know. You choose what happens to each one.
 
-## Para desenvolver
+**In sound**, only while the voice changer is on: the default microphone becomes the virtual one.
 
-O [guia de quem quer ajudar](.github/CONTRIBUTING.md) diz como testar, mudar o código e lançar uma versão. O instalador do
-Windows sai com este comando, dentro de `app`:
+**On the internet**, it talks to GitHub, to look for new versions, and to VB-Audio's site if you install or remove the
+virtual microphone. It doesn't send your data. Details are in the [security policy](.github/SECURITY.md) (in Portuguese).
+
+To undo everything, click **Voltar tudo ao que era** in Monster Mode and turn the voice changer off. The uninstaller offers
+to do both. To remove the virtual microphone too, use the button at the end of the voice changer page before you uninstall.
+
+## For developers
+
+You need Rust and Node.js. `crates/core` has everything that isn't the window, and `app` has the window (Tauri and Svelte).
+
+```bash
+cargo test -p rodaleve-core
+```
+
+```bash
+cd app && npm ci && npm test
+```
+
+The Windows installer comes out of this command, inside `app`:
 
 ```bash
 npx tauri build
 ```
 
-Fora do GitHub Actions, defina `GITHUB_REPOSITORY=NyxPjct/RodaLeve-App` antes de montar, para o programa saber onde
-procurar versão nova.
+Outside GitHub Actions, set `GITHUB_REPOSITORY=NyxPjct/RodaLeve-App` before building, so the app knows where to look for
+new versions.
 
-Licença: [GPL-3.0 ou posterior](LICENSE).
+More, in Portuguese: [how to help](.github/CONTRIBUTING.md), [how to test on a real PC](docs/teste.md) and
+[what changed in each version](CHANGELOG.md).
+
+License: [GPL-3.0 or later](LICENSE).

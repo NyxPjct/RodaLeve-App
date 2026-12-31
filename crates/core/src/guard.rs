@@ -103,8 +103,10 @@ const NEEDED: &[&str] = &[
     "hogwartsmp*.exe",
     "cef_subprocess.exe",
 ];
-/// Nunca são tocados nem aparecem na lista: o próprio RodaLeve, placa de vídeo, antitrapaça e antivírus.
+/// Nunca são tocados nem aparecem na lista: o próprio Smoth RunVoice, placa de vídeo, antitrapaça e antivírus.
 const UNTOUCHABLE: &[&str] = &[
+    "smothrunvoice.exe",
+    // O nome dele até a 0.6.0.
     "rodaleve.exe",
     "msedgewebview2.exe",
     "magpie*.exe",
@@ -230,7 +232,7 @@ pub struct GuardView {
     pub playing: Option<Playing>,
     pub last: Option<Last>,
     pub programs: Vec<ProgramView>,
-    /// Jogos em que o modo leve entrou sozinho desde que o RodaLeve abriu.
+    /// Jogos em que o modo leve entrou sozinho desde que o Smoth RunVoice abriu.
     pub lightened: Vec<String>,
     pub cores: Cores,
 }
@@ -268,7 +270,7 @@ struct State {
     /// Programa em tela cheia e há quantos segundos.
     candidate: Option<(u32, u32)>,
     lightened: BTreeSet<String>,
-    /// O RodaLeve está saindo, então nada mais pode ser segurado.
+    /// O Smoth RunVoice está saindo, então nada mais pode ser segurado.
     closed: bool,
 }
 
@@ -390,18 +392,18 @@ fn known(name: &str) -> Option<GameId> {
         .find(|game| game.measured().iter().any(|pattern| matches(pattern, name)))
 }
 
-/// Abre o RodaLeve só para [`rescue`], com o número do outro e a pasta dos registros.
+/// Abre o Smoth RunVoice só para [`rescue`], com o número do outro e a pasta dos registros.
 pub const RESCUE: &str = "--solta";
 
-/// Roda em um segundo programa, ao lado do RodaLeve: espera ele acabar e solta o que tiver ficado
-/// segurado. Se o RodaLeve saiu direito, não sobrou nada.
-pub fn rescue(rodaleve: u32, data: PathBuf) {
-    desk::wait_for(rodaleve);
+/// Roda em um segundo programa, ao lado do Smoth RunVoice: espera ele acabar e solta o que tiver ficado
+/// segurado. Se o Smoth RunVoice saiu direito, não sobrou nada.
+pub fn rescue(program: u32, data: PathBuf) {
+    desk::wait_for(program);
     Guard::new(Box::new(desk::Windows), data).release();
 }
 
 impl Guard {
-    /// Se da outra vez o RodaLeve parou no meio, solta agora o que tinha ficado segurado.
+    /// Se da outra vez o Smoth RunVoice parou no meio, solta agora o que tinha ficado segurado.
     pub fn new(desk: Box<dyn Desk>, data: PathBuf) -> Self {
         let state = State {
             config: load(&Config::path(&data)),
@@ -457,7 +459,7 @@ impl Guard {
         self.free(&mut state);
     }
 
-    /// Solta tudo e não segura mais nada. Para quando o RodaLeve está saindo.
+    /// Solta tudo e não segura mais nada. Para quando o Smoth RunVoice está saindo.
     pub fn close(&self) {
         self.lock().closed = true;
         self.release();

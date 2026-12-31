@@ -1,7 +1,7 @@
 //! Só para os testes: lista os aparelhos de som, toca um tom, grava, e liga o modificador de voz sem tela.
 //!
 //! `som lista` · `som toca <aparelho> <Hz> <segundos>` · `som grava <aparelho> <segundos> <arquivo.f32>` ·
-//! `som ouve <voz> <segundos>` · `som liga <voz> <segundos> <pasta>`
+//! `som principal <aparelho>` · `som ouve <voz> <segundos>` · `som liga <voz> <segundos> <pasta>`
 
 #[cfg(not(windows))]
 fn main() {
@@ -64,8 +64,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         ["grava", name, seconds, file] => {
             let sound = raw::record(&find(name, Way::In)?, seconds.parse()?)?;
+            println!("{}", measure(&sound));
             let bytes: Vec<u8> = sound.iter().flat_map(|x| x.to_le_bytes()).collect();
             std::fs::write(file, bytes)?;
+        }
+        ["principal", name] => {
+            let id = find(name, Way::In)?;
+            for role in Role::ALL {
+                audio.set_default(&id, role)?;
+            }
         }
         ["ouve", name, seconds] => {
             let folder = std::env::temp_dir().join(format!("som-{}", std::process::id()));
@@ -83,6 +90,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("não entendi".into()),
     }
     Ok(())
+}
+
+/// O volume, o tom e o maior buraco no meio do som.
+#[cfg(windows)]
+fn measure(sound: &[f32]) -> String {
+    const RATE: usize = 48_000;
+    let heard = |x: &f32| x.abs() > 1e-4;
+    let (Some(first), Some(last)) = (sound.iter().position(heard), sound.iter().rposition(heard))
+    else {
+        return format!("mudo por {} amostras", sound.len());
+    };
+    let sound = &sound[first..=last];
+    let volume = (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).sqrt();
+    let gap = sound.split(heard).map(<[f32]>::len).max().unwrap_or(0);
+    // O atraso em que cada pedaço mais se parece com ele mesmo.
+    let mut tones: Vec<usize> = sound
+        .as_chunks::<4_096>()
+        .0
+        .iter()
+        .filter_map(|part| {
+            let alike = |lag: usize| -> f32 {
+                let (a, b) = (&part[..2_048], &part[lag..lag + 2_048]);
+                let power = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
+                a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() / (power(a) * power(b)).sqrt()
+            };
+            let all: Vec<f32> = (80..1_200).map(alike).collect();
+            let best = all.iter().copied().fold(0.0, f32::max);
+            (best > 0.5).then(|| 80 + all.iter().position(|x| *x > 0.95 * best).unwrap_or(0))
+        })
+        .collect();
+    tones.sort_unstable();
+    let tone = tones.get(tones.len() / 2).map_or(0, |lag| RATE / lag);
+    format!(
+        "segundos {:.1} volume {volume:.3} tom {tone} buraco {:.1}",
+        sound.len() as f32 / RATE as f32,
+        gap as f32 / 48.0
+    )
 }
 
 /// Tocar e gravar do jeito mais simples, separado do que está sendo testado.

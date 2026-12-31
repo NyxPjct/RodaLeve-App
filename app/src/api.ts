@@ -116,12 +116,12 @@ export type Voice = {
   problem: string | null;
 };
 
-/** Uma versão mais nova do RodaLeve, com o que mudou nela. */
+/** Uma versão mais nova do Smoth RunVoice, com o que mudou nela. */
 export type News = { version: string; notes: string };
 
 export const version = () => invoke<string>("version");
 export const findUpdate = () => invoke<News | null>("find_update");
-/** Baixa, instala e fecha o RodaLeve, que abre de novo sozinho. */
+/** Baixa, instala e fecha o Smoth RunVoice, que abre de novo sozinho. */
 export const update = () => invoke<void>("update");
 export const guard = () => invoke<Guard>("guard");
 export const setGuard = (on: boolean) => invoke<Guard>("set_guard", { on });

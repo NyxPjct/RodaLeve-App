@@ -52,7 +52,7 @@
   }
 </script>
 
-<section class={{ news }} aria-label="Versão do RodaLeve">
+<section class={{ news }} aria-label="Versão do Smoth RunVoice">
   {#if news}
     <h2>Versão {news.version} pronta</h2>
     {#if news.notes.trim()}
@@ -62,7 +62,7 @@
       </details>
     {/if}
     {#if busy === "install"}
-      <p role="status">Instalando. O RodaLeve fecha e abre de novo sozinho.</p>
+      <p role="status">Instalando. O Smoth RunVoice fecha e abre de novo sozinho.</p>
     {:else}
       <button class="main" disabled={busy !== null} onclick={install}>
         {busy === "download" ? "Baixando…" : "Atualizar agora"}

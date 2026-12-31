@@ -1,6 +1,15 @@
-# Novidades do RodaLeve
+# Novidades do Smoth RunVoice
 
 O texto de cada versão aparece dentro do app, em **O que mudou**.
+
+## 0.7.0 (2026-12-31)
+
+- **O RodaLeve agora se chama Smoth RunVoice.** Atualizar troca o programa, os atalhos e o início com o Windows sozinho. Os seus ajustes continuam.
+- **Modificador de voz**, para jogos com microfone e para o Discord. São dez vozes: grave, monstro, masculina, feminina, fina, esquilo, robô, rádio, caverna e normal, com ajuste fino e um botão para você se ouvir antes.
+- A voz é mudada no próprio PC e não vai para lugar nenhum. Ao desligar, fechar o programa ou desligar o PC, os jogos voltam para o seu microfone de verdade.
+- Na primeira vez, ele instala um microfone virtual, o VB-CABLE, da VB-Audio, que é grátis e vive de doações: www.vb-cable.com.
+- O menu ficou só com o Modo Monstro e o Modificador de voz. Saíram as páginas de cada jogo, a meta de FPS, a medição e o ampliador de imagem. O modo leve continua nos mesmos jogos, ligado pelo Modo Monstro.
+- Em PC muito abaixo do que o jogo pede, o Modo Monstro já escolhe o nível mais leve de todos, o Supernova, onde ele existe. Quem já tinha o modo leve ligado fica no nível que estava. Para trocar, clique em Voltar tudo ao que era e ligue de novo.
 
 ## 0.6.0 (2026-12-31)
 

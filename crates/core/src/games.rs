@@ -278,7 +278,7 @@ impl GameId {
     /// Os que têm ajustes feitos sob medida.
     pub const KNOWN: [Self; 4] = [Self::FiveM, Self::GtaV, Self::ArcaneMp, Self::Hogwarts];
 
-    /// Nome usado nos arquivos do RodaLeve.
+    /// Nome usado nos arquivos do Smoth RunVoice.
     pub fn key(&self) -> String {
         String::from(self.clone()).replace(':', "-")
     }

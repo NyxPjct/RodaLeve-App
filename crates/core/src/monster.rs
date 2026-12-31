@@ -15,7 +15,8 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 /// data, que ele só mostra.
 const PAUSED: [u8; 12] = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-/// O nome do RodaLeve na lista do que abre com o Windows. O desinstalador apaga este mesmo nome.
+/// O nome do vigia na lista do que abre com o Windows. É o que o programa tinha até a 0.6.0: com outro, quem já
+/// ligou ficaria com dois. O desinstalador apaga este mesmo nome.
 const SELF: &str = "RodaLeve";
 /// O nome do programa, que o modificador de voz usa na mesma lista.
 pub(crate) const OWN_NAME: &str = "Smoth RunVoice";
@@ -99,7 +100,7 @@ struct Plan {
 pub struct Monster {
     system: Box<dyn System>,
     data: PathBuf,
-    /// Onde o RodaLeve está instalado.
+    /// Onde o Smoth RunVoice está instalado.
     program: Option<PathBuf>,
 }
 
@@ -143,8 +144,8 @@ fn already(slot: &Slot, now: Option<&Value>, wanted: &Value) -> bool {
     }
 }
 
-/// Ajustes que o RodaLeve ligava até a 0.5.0. O plano de energia máximo não deixava o processador
-/// descansar nem com o RodaLeve fechado, e o outro mudava como os jogos em janela usam a placa.
+/// Ajustes que o Smoth RunVoice ligava até a 0.5.0. O plano de energia máximo não deixava o processador
+/// descansar nem com o Smoth RunVoice fechado, e o outro mudava como os jogos em janela usam a placa.
 fn retired(change: &Change) -> bool {
     match &change.slot {
         Slot::PowerPlan => true,
@@ -152,7 +153,7 @@ fn retired(change: &Change) -> bool {
     }
 }
 
-/// Onde o Windows guarda que o RodaLeve abre com ele.
+/// Onde o Windows guarda que o Smoth RunVoice abre com ele.
 pub(crate) fn startup() -> Slot {
     Slot::User {
         key: RUN.to_owned(),
@@ -397,12 +398,19 @@ impl Monster {
         };
         let wanted = start_command(program);
         let now = self.system.read(&slot)?;
-        if now.as_ref() == Some(&wanted) || now.is_some_and(|now| now != change.new) {
+        // Depois de uma atualização, o instalador pode já ter apontado para o lugar novo.
+        let moved = now.as_ref() == Some(&wanted);
+        if !moved && now.is_some_and(|now| now != change.new) {
             return Ok(());
         }
-        change.new = wanted.clone();
-        self.save(&record)?;
-        Ok(self.system.write(&slot, Some(&wanted))?)
+        if change.new != wanted {
+            change.new = wanted.clone();
+            self.save(&record)?;
+        }
+        if !moved {
+            self.system.write(&slot, Some(&wanted))?;
+        }
+        Ok(())
     }
 
     /// Desfaz o que uma versão antiga ligou e esta não liga mais. O resto continua ligado.

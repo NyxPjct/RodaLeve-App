@@ -42,20 +42,27 @@ jobs:
         working-directory: app
       - run: npx tauri build
         working-directory: app
-      # O RodaLeve procura exatamente este nome quando se atualiza.
-      - run: mv target/release/bundle/nsis/*-setup.exe RodaLeve-instalador.exe
+      # O programa procura exatamente este nome quando se atualiza.
+      - run: mv target/release/bundle/nsis/*-setup.exe Smoth-RunVoice-Setup.exe
         shell: bash
       - uses: actions/upload-artifact@v7
         with:
-          name: RodaLeve-instalador
-          path: RodaLeve-instalador.exe
+          name: instalador
+          path: Smoth-RunVoice-Setup.exe
           if-no-files-found: error
+      - run: cargo build --release -p rodaleve-core --example som
+      - uses: actions/upload-artifact@v7
+        with:
+          name: som
+          path: target/release/examples/som.exe
+          if-no-files-found: error
+          retention-days: 3
       # Uma versão velha, que procura a nova no próprio PC. O GitHub ignora estes nomes em "env".
       - run: |
           sed -i '0,/^version = .*/s//version = "0.0.1"/' Cargo.toml
           cd app
           GITHUB_API_URL=http://127.0.0.1:8971 GITHUB_SERVER_URL=http://127.0.0.1:8971 npx tauri build
-          mv ../target/release/bundle/nsis/RodaLeve_0.0.1_x64-setup.exe ../versao-velha.exe
+          mv ../target/release/bundle/nsis/*_0.0.1_x64-setup.exe ../versao-velha.exe
         shell: bash
       - uses: actions/upload-artifact@v7
         with:
@@ -79,7 +86,7 @@ jobs:
           merge-multiple: true
       - run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          node app/teste-windows.mjs versao-velha.exe RodaLeve-instalador.exe "$version"
+          node app/teste-windows.mjs versao-velha.exe Smoth-RunVoice-Setup.exe "$version"
         shell: bash
 
   # A 0.5.0 deixava ajustes que forçavam o PC. Instalar a nova por cima tem que desfazer sozinho.
@@ -94,15 +101,35 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          name: RodaLeve-instalador
+          name: instalador
       - run: |
           curl -fsSL --retry 3 -o a-050.exe https://github.com/NyxPjct/RodaLeve-App/releases/download/v0.5.0/RodaLeve-instalador.exe
           echo "a0531c890ec7d1b1674eff75e0d3a8be378a782ee2690d091deec0cb48826c1b  a-050.exe" | sha256sum -c
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          node app/teste-vindo-da-050.mjs a-050.exe RodaLeve-instalador.exe "$version"
+          node app/teste-vindo-da-050.mjs a-050.exe Smoth-RunVoice-Setup.exe "$version"
         shell: bash
 
-  # Um ArcaneMP de mentira: o Modo Monstro vale nele, e o RodaLeve quase não gasta com o jogo aberto.
+  # Até a 0.6.0 o programa se chamava RodaLeve. Atualizar tem que deixar um só, com os mesmos ajustes.
+  nome-novo:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: instalador
+      - run: |
+          curl -fsSL --retry 3 -o a-060.exe https://github.com/NyxPjct/RodaLeve-App/releases/download/v0.6.0/RodaLeve-instalador.exe
+          echo "929a247868849a9c78480b0ae55440f9e4a492fe6995cf799fa24cd046557df7  a-060.exe" | sha256sum -c
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          node app/teste-nome-novo.mjs a-060.exe Smoth-RunVoice-Setup.exe "$version"
+        shell: bash
+
+  # Um ArcaneMP de mentira: o Modo Monstro vale nele, e o programa quase não gasta com o jogo aberto.
   arcanemp:
     needs: instalador
     runs-on: windows-latest
@@ -114,16 +141,33 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v8
         with:
-          name: RodaLeve-instalador
+          name: instalador
       - run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          node app/teste-arcanemp.mjs RodaLeve-instalador.exe "$version"
+          node app/teste-arcanemp.mjs Smoth-RunVoice-Setup.exe "$version"
+        shell: bash
+
+  # Fala por um microfone de mentira e confere o que um jogo ouviria.
+  voz:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{instalador,som}"
+          merge-multiple: true
+      - run: node app/teste-voz.mjs Smoth-RunVoice-Setup.exe som.exe
         shell: bash
 
   # Uma versão nova no Cargo.toml, já na main, vira uma versão publicada.
   publicar:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [testes, atualizacao, vindo-da-050, arcanemp]
+    needs: [testes, atualizacao, vindo-da-050, nome-novo, arcanemp, voz]
     runs-on: ubuntu-latest
     concurrency: publicar
     permissions:
@@ -134,7 +178,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: RodaLeve-instalador
+          name: instalador
       - run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
           if gh release view "v$version" > /dev/null 2>&1; then
@@ -143,5 +187,7 @@ jobs:
           fi
           awk -v version="$version" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > novidades.md
           grep -q '[^[:space:]]' novidades.md || { echo "Falta a versão $version no CHANGELOG.md"; exit 1; }
-          gh release create "v$version" RodaLeve-instalador.exe \
-            --target "$GITHUB_SHA" --title "RodaLeve $version" --notes-file novidades.md
+          # Até a 0.6.0, o programa procura a versão nova com o nome antigo.
+          cp Smoth-RunVoice-Setup.exe RodaLeve-instalador.exe
+          gh release create "v$version" Smoth-RunVoice-Setup.exe RodaLeve-instalador.exe \
+            --target "$GITHUB_SHA" --title "Smoth RunVoice $version" --notes-file novidades.md

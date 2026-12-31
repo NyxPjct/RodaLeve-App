@@ -1,4 +1,4 @@
-// Usa o RodaLeve como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
+// Usa o Smoth RunVoice como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
 // "Atualizar agora", confere se a nova abriu sozinha, desfaz tudo e desinstala.
 //
 //   node teste-windows.mjs <instalador velho> <instalador novo> <versão nova>
@@ -56,7 +56,7 @@ const whitest = () =>
       $most = -1
       $clock = [Diagnostics.Stopwatch]::StartNew()
       while ($clock.Elapsed.TotalSeconds -lt 20) {
-        $window = (Get-Process RodaLeve -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
+        $window = (Get-Process SmothRunVoice -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
         if ($window) { $most = [Math]::Max($most, [Look]::White($window)) }
         Start-Sleep -Milliseconds 300
       }
@@ -72,14 +72,14 @@ const server = createServer((request, response) => {
         body: "- Teste",
         assets: [
           {
-            name: "RodaLeve-instalador.exe",
-            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/RodaLeve-instalador.exe`,
+            name: "Smoth-RunVoice-Setup.exe",
+            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/Smoth-RunVoice-Setup.exe`,
             digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
           },
         ],
       }),
     );
-  } else if (request.url.endsWith("/RodaLeve-instalador.exe")) {
+  } else if (request.url.endsWith("/Smoth-RunVoice-Setup.exe")) {
     response.setHeader("content-length", installer.length);
     response.end(installer);
   } else {
@@ -104,7 +104,7 @@ await run(async () => {
   await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
   say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
-  check(old.length === 1, "um RodaLeve aberto");
+  check(old.length === 1, "um Smoth RunVoice aberto");
 
   await turnOn();
   check(powerPlan() === plan, "sem mudar o plano de energia");
@@ -112,7 +112,7 @@ await run(async () => {
   await until("o botão responder", 30, () => click("Atualizar agora"));
 
   await until("a versão nova ficar no lugar da velha", 120, () => installed() === newVersion);
-  const reopened = await until("o RodaLeve abrir de novo", 60, () => running().find((id) => !old.includes(id)));
+  const reopened = await until("o Smoth RunVoice abrir de novo", 60, () => running().find((id) => !old.includes(id)));
   say(`ok: atualizou para ${newVersion} e abriu de novo sozinho`);
   await sleep(5000);
   check(running().includes(reopened), "ele continua aberto depois de atualizar");
@@ -129,7 +129,7 @@ await run(async () => {
   await readExam();
 
   execFileSync(program, ["--desfaz"]);
-  check(!startsWithWindows(), "desfazer tirou o RodaLeve da inicialização");
+  check(!startsWithWindows(), "desfazer tirou o Smoth RunVoice da inicialização");
   await uninstall();
 });
 server.close();

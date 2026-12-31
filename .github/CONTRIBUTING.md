@@ -1,4 +1,4 @@
-# Como ajudar o RodaLeve
+# Como ajudar o Smoth RunVoice
 
 Não precisa saber programar. O que mais ajuda é testar no seu PC e contar o que aconteceu.
 
@@ -37,4 +37,4 @@ cd app && npm ci && npm test
 
 1. Mude a versão em `Cargo.toml`. É o único lugar.
 2. Escreva o que mudou no topo do `CHANGELOG.md`, com o mesmo número.
-3. Junte na `main`. O GitHub testa, monta o instalador e publica. O RodaLeve de cada pessoa avisa sozinho.
+3. Junte na `main`. O GitHub testa, monta o instalador e publica. O Smoth RunVoice de cada pessoa avisa sozinho.

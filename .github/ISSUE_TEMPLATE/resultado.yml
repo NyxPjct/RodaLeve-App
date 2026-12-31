@@ -1,5 +1,5 @@
 name: Testei no meu PC
-description: Conte quanto FPS você ganhou ou perdeu
+description: Conte se o jogo ficou melhor ou pior, ou como ficou a sua voz
 labels: [teste]
 body:
   - type: input
@@ -16,13 +16,13 @@ body:
     validations:
       required: true
   - type: textarea
-    id: medidas
+    id: resultado
     attributes:
-      label: Medições
-      description: Média e piores momentos, antes e depois, no mesmo lugar do mapa. Diga também o nível.
+      label: Como foi?
+      description: Se você mede os quadros por segundo, conte antes e depois, no mesmo lugar do mapa. Na voz, conte qual usou e o que os outros ouviram.
       placeholder: |
-        Sem o modo leve: 41 em média, 22 nas travadas
-        Mais leve: 58 em média, 39 nas travadas
+        Sem o Modo Monstro: 41 em média, 22 nas travadas
+        Com ele: 58 em média, 39 nas travadas
     validations:
       required: true
   - type: textarea

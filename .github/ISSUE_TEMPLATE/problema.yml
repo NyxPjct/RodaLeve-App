@@ -1,5 +1,5 @@
 name: Algo deu errado
-description: O RodaLeve, o jogo ou o Windows não funcionou como devia
+description: O Smoth RunVoice, o jogo ou o Windows não funcionou como devia
 labels: [bug]
 body:
   - type: textarea
@@ -12,9 +12,9 @@ body:
   - type: input
     id: versao
     attributes:
-      label: Versão do RodaLeve
+      label: Versão do Smoth RunVoice
       description: Aparece no canto de baixo, à esquerda.
-      placeholder: "0.6.0"
+      placeholder: "0.7.0"
     validations:
       required: true
   - type: input
@@ -26,7 +26,7 @@ body:
     id: pc
     attributes:
       label: Seu PC
-      description: Placa de vídeo, processador, memória e versão do Windows. O RodaLeve mostra os três primeiros.
+      description: Placa de vídeo, processador, memória e versão do Windows. O Smoth RunVoice mostra os três primeiros.
     validations:
       required: true
   - type: textarea
@@ -34,5 +34,5 @@ body:
     attributes:
       label: Relatório e diário do programa
       description: >-
-        No RodaLeve, em Peças do PC, clique em Copiar relatório e cole aqui. O diário fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
+        No Smoth RunVoice, em Peças do PC, clique em Copiar relatório e cole aqui. O diário fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
       render: text

@@ -1,13 +1,13 @@
 [package]
 name = "rodaleve-app"
-description = "Deixa jogos pesados mais leves em PCs fracos"
+description = "Deixa os jogos mais leves em PCs fracos e muda a sua voz neles"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "RodaLeve"
+name = "SmothRunVoice"
 path = "src/main.rs"
 
 [dependencies]
