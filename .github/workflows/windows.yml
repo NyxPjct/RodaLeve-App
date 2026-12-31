@@ -7,7 +7,7 @@ permissions:
 jobs:
   voz:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
@@ -15,47 +15,52 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build -p rodaleve-core --example som
-      - run: |
-          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version
+      - name: microfone de mentira
+        run: |
           reg add HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone /v Value /t REG_SZ /d Allow /f
-          Get-Service Audiosrv, AudioEndpointBuilder | Format-Table Name, Status, StartType
-          Start-Service Audiosrv
+          curl.exe -fsSL --retry 3 -o hifi.zip https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip
+          "hash $((Get-FileHash hifi.zip).Hash)"
+          Expand-Archive hifi.zip hifi
+          Get-ChildItem hifi -Recurse | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          Get-ChildItem hifi -Recurse -Include *.exe, *.cat | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name) $($s.Status) $($s.SignerCertificate.Subject)"
+            [IO.File]::WriteAllBytes("$pwd\c.cer", $s.SignerCertificate.Export('Cert')); certutil -addstore TrustedPublisher c.cer | Out-Null }
+          $exe = (Get-ChildItem hifi -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          $p = Start-Process $exe -ArgumentList '-i','-h' -PassThru -WorkingDirectory (Split-Path $exe)
+          if (-not $p.WaitForExit(40000)) { "nao terminou"; Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" } } else { "saida $($p.ExitCode)" }
+          Start-Sleep 3
+          Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Status) $($_.FriendlyName) $($_.Problem)" }
           target\debug\examples\som.exe lista
-          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' | Format-List EnableLUA, ConsentPromptBehaviorAdmin
-      - run: |
+          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 40
+      - name: cabo
+        if: always()
+        run: |
           curl.exe -fsSL --retry 3 -o cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip
-          (Get-FileHash cable.zip).Hash
           Expand-Archive cable.zip cable
-          Get-ChildItem cable | Format-Table Name, Length
-          Get-ChildItem cable -Recurse -Include *.cat, *.exe | ForEach-Object { $s = Get-AuthenticodeSignature $_; "$($_.Name) $($s.Status) $($s.SignerCertificate.Subject)" }
-      - name: instala como o programa faz
-        run: |
-          $p = Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-i','-h' -Verb RunAs -PassThru
-          if (-not $p.WaitForExit(90000)) { "nao terminou em 90 s"; Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle }
-          "saida $($p.ExitCode)"
-          Start-Sleep 5
-          Get-PnpDevice -Class MEDIA | Format-Table -AutoSize Status, FriendlyName, InstanceId, Problem
+          $p = Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-i','-h' -Verb RunAs -PassThru; $null = $p.WaitForExit(60000); "saida $($p.ExitCode)"
+          Start-Sleep 3
           target\debug\examples\som.exe lista
-      - name: com o certificado
+      - name: a voz
         if: always()
         run: |
-          Get-ChildItem cable -Filter *.cat | ForEach-Object {
-            $c = (Get-AuthenticodeSignature $_).SignerCertificate
-            if ($c) { [IO.File]::WriteAllBytes("$pwd\c.cer", $c.Export('Cert')); certutil -addstore TrustedPublisher c.cer | Out-Null; $c.Subject }
+          $som = "$pwd\target\debug\examples\som.exe"
+          & $som principal 'Hi-Fi Cable Output'; & $som lista
+          $t = Start-Process $som -ArgumentList 'toca','"Hi-Fi Cable Input"','110','60' -PassThru -NoNewWindow
+          Start-Sleep 2
+          "microfone puro:"; & $som grava 'Hi-Fi Cable Output' 4 puro.f32
+          foreach ($k in 'normal','deep','high','robot') {
+            Remove-Item -Recurse -Force pasta -ErrorAction SilentlyContinue
+            $v = Start-Process $som -ArgumentList 'liga',$k,'14','pasta' -PassThru -NoNewWindow -RedirectStandardOutput "$k.txt" -RedirectStandardError "$k.err"
+            Start-Sleep 3
+            if ($k -eq 'normal') { & $som lista }
+            "$k :"; & $som grava 'CABLE Output' 6 "$k.f32"
+            $c = (Get-Process -Id $v.Id).TotalProcessorTime.TotalSeconds; "processador ate aqui: $c s"
+            $v.WaitForExit(); Get-Content "$k.txt" | Select-Object -Last 4; Get-Content "$k.err"
           }
-          Get-Process VBCABLE* -ErrorAction SilentlyContinue | Stop-Process -Force
-          $p = Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-i','-h' -Verb RunAs -PassThru
-          if (-not $p.WaitForExit(90000)) { "nao terminou em 90 s" }
-          "saida $($p.ExitCode)"
-          Start-Sleep 5
-          Get-PnpDevice -Class MEDIA | Format-Table -AutoSize Status, FriendlyName, InstanceId, Problem
-          target\debug\examples\som.exe lista
-          Get-Content C:\Windows\INF\setupapi.dev.log -Tail 120
-      - name: um microfone de mentira
+          & $som lista
+      - name: tira
         if: always()
         run: |
-          foreach ($u in 'https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip', 'https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup.zip') {
-            curl.exe -sSL -o hifi.zip -w "%{http_code} %{size_download} $u\n" $u
-          }
-          try { Expand-Archive hifi.zip hifi -Force } catch { "$_" }
-          Get-ChildItem hifi -Recurse | Format-Table FullName, Length
+          $p = Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-u','-h' -Verb RunAs -PassThru; $null = $p.WaitForExit(60000); "saida $($p.ExitCode)"
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Status) $($_.FriendlyName) $($_.Problem)" }
+          target\debug\examples\som.exe lista
