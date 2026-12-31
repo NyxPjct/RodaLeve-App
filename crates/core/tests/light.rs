@@ -574,7 +574,6 @@ fn gta_has_nothing_below_the_lightest() {
         .apply(&GameId::FiveM, Level::Supernova, None)
         .unwrap();
     assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
-    assert!(!one.light.can_cap(&GameId::FiveM).unwrap());
 }
 
 /// Um registro da versão 0.4 não tem o limite de quadros.

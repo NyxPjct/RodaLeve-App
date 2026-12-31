@@ -1,7 +1,6 @@
 //! Instala o modo leve em um jogo e desfaz.
 
 use crate::{
-    aim::Tune,
     edit::{self, Format, Text},
     games::{Folders, GameId, Kind, Level, RETIRED, SettingsFile},
 };
@@ -39,6 +38,21 @@ pub enum LightError {
 }
 
 type Result<T> = std::result::Result<T, LightError>;
+
+/// O que o modo leve deixa em um jogo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tune {
+    pub level: Level,
+    /// Limite de quadros por segundo. Vem só da meta que existia até a 0.6.0, e continua valendo.
+    #[serde(default)]
+    pub cap: Option<u32>,
+}
+
+impl From<Level> for Tune {
+    fn from(level: Level) -> Self {
+        Self { level, cap: None }
+    }
+}
 
 /// O que foi feito em um jogo. Fica em um só arquivo, gravado antes de mexer no jogo.
 #[derive(Serialize, Deserialize)]
@@ -302,13 +316,6 @@ impl Light {
             .collect()
     }
 
-    /// O jogo tem um limite de quadros próprio, que dá para usar?
-    pub fn can_cap(&self, game: &GameId) -> Result<bool> {
-        let texts = self.texts(game)?;
-        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        Ok(game.cap_sections(&texts).next().is_some())
-    }
-
     /// Quantos por cento dos pontos da tela o jogo desenha, se não for todos.
     pub fn pixels(&self, game: &GameId) -> Result<Option<u32>> {
         let texts = self.texts(game)?;
@@ -351,21 +358,6 @@ impl Light {
             let mut items = record.files.iter().flat_map(|file| &file.current.items);
             items.any(|item| RETIRED.contains(&item.key.as_str()))
         })
-    }
-
-    /// Este ajuste deixaria o jogo diferente de como está?
-    pub fn would_change(
-        &self,
-        game: &GameId,
-        tune: impl Into<Tune>,
-        vram_gb: Option<u32>,
-    ) -> Result<bool> {
-        let draft = self.draft(game, tune.into(), vram_gb)?;
-        Ok(draft
-            .texts
-            .iter()
-            .zip(&draft.before)
-            .any(|(text, now)| text.to_bytes() != now.as_deref().unwrap_or_default()))
     }
 
     fn draft(&self, game: &GameId, tune: Tune, vram_gb: Option<u32>) -> Result<Draft> {

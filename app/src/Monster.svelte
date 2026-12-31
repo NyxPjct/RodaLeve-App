@@ -8,6 +8,7 @@
     turnOff,
     turnOn,
     version,
+    voice as readVoice,
     type Changed,
     type Exam,
     type Guard,
@@ -53,6 +54,8 @@
   let windows = $derived(tunings.filter((t) => !isStartup(t.id)));
   let startup = $derived(tunings.filter((t) => isStartup(t.id)));
   let games = $derived(view.games.filter((g) => g.found && !g.problem));
+  /** Um registro estragado só impede o próprio jogo. */
+  let broken = $derived(view.games.filter((g) => g.problem));
   let wanted = $derived({
     tunings: tunings.filter((t) => !t.done && (picked.get(t.id) ?? t.suggested)).map((t) => t.id),
     games: games.filter((g) => !g.level && (picked.get(g.id) ?? true)).map((g) => g.id),
@@ -64,7 +67,7 @@
   let laptop = $derived(exam ? exam.parts.some((p) => p.id === "power") : null);
   let some = $derived(wanted.tunings.length + wanted.games.length > 0);
 
-  const links: Record<Link, string> = {
+  const links: Partial<Record<Link, string>> = {
     "amd-driver": "Abrir página da AMD",
     "nvidia-driver": "Abrir página da NVIDIA",
     "intel-driver": "Abrir página da Intel",
@@ -123,7 +126,8 @@
   async function copy() {
     copied = false;
     written = "";
-    const text = report(await version().catch(() => "?"), view, exam, monster, guard);
+    const [now, voice] = await Promise.all([version().catch(() => "?"), readVoice().catch(() => null)]);
+    const text = report(now, view, exam, monster, guard, voice);
     try {
       await navigator.clipboard.writeText(text);
       copied = true;
@@ -197,6 +201,9 @@
     {#each problems as problem, index (index)}<p>{problem}</p>{/each}
   </div>
 {/if}
+{#each broken as game (game.id)}
+  <p class="notice error" role="alert">{game.name}: {game.problem}</p>
+{/each}
 
 {#if guard}
   <Pieces {guard} {view} strong={tunings.some((t) => t.id === "placa-forte" && t.done)} />

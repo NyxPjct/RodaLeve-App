@@ -1,8 +1,8 @@
-import { cleanup, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import App from "./App.svelte";
-import type { Exam, Game, Guard, Monster, View } from "./api";
+import type { Exam, Game, Guard, Monster, View, Voice } from "./api";
 
 const invoke = vi.hoisted(() => vi.fn());
 type Listener = (event: { payload: unknown }) => void;
@@ -20,16 +20,9 @@ const base: Game = {
   id: "fivem",
   name: "FiveM",
   found: true,
-  open: false,
   verdict: { rating: "fair", reasons: ["Seu PC tem 8 GB de memória e o recomendado é 16 GB."], level: "lighter" },
   level: null,
-  cap: null,
-  floor: "lightest",
-  aim: { goal: 60, step: null, status: "idle" },
-  holds: false,
   pixels: null,
-  measures: { without: null, with: null, level: null },
-  gain: null,
   problem: null,
 };
 const viewWith = (fivem: Partial<Game> = {}): View => ({
@@ -48,6 +41,7 @@ beforeEach(() => {
     monster: () => monsterWith(),
     exam: () => exam,
     guard: () => guardWith(),
+    voice: () => voiceWith(),
     version: () => "0.5.1",
     find_update: () => null,
   };
@@ -55,11 +49,6 @@ beforeEach(() => {
   invoke.mockImplementation(async (command: string) => answers[command]?.());
 });
 const calls = (command: string) => invoke.mock.calls.filter(([name]) => name === command);
-
-async function openFiveM() {
-  render(App);
-  await userEvent.click(await screen.findByRole("button", { name: /^FiveM/ }));
-}
 
 const exam: Exam = {
   parts: [
@@ -127,6 +116,45 @@ const guardWith = (more: Partial<Guard> = {}): Guard => ({
   lightened: [],
   cores: { total: 6, shared: 1 },
   ...more,
+});
+
+const voiceWith = (more: Partial<Voice> = {}): Voice => ({
+  on: false,
+  kind: "deep",
+  tone: 0,
+  cable: true,
+  restart: false,
+  mics: [
+    { id: "a", name: "Microfone (Realtek)" },
+    { id: "b", name: "Headset" },
+  ],
+  mic: null,
+  using: "Microfone (Realtek)",
+  live: false,
+  hearing: false,
+  level: 0,
+  problem: null,
+  ...more,
+});
+
+test("o menu só tem o Modo Monstro e o modificador de voz", async () => {
+  render(App);
+  await screen.findByText("De olho");
+  const pages = within(screen.getByRole("navigation", { name: "Páginas" })).getAllByRole("listitem");
+  expect(pages.map((page) => page.textContent)).toEqual([
+    "Modo Monstro Seu PC inteiro",
+    "Modificador de voz Para jogos com microfone",
+  ]);
+  expect(await screen.findByText(/GTX 750 Ti de 2 GB,\s+8 GB de memória/)).toBeVisible();
+});
+
+test("atualiza quando a pessoa volta ao app, e avisa do jogo com registro estragado", async () => {
+  render(App);
+  await screen.findByText("De olho");
+  expect(screen.queryByRole("alert")).toBeNull();
+  answers.view = () => viewWith({ problem: "O registro deste jogo estragou." });
+  window.dispatchEvent(new Event("focus"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("FiveM: O registro deste jogo estragou.");
 });
 
 test("o vigia mostra o jogo aberto, o que ele segura, e se atualiza sozinho", async () => {
@@ -249,158 +277,6 @@ test("sem saber se é notebook, não manda mexer em fonte nem em cabo", async ()
   expect(screen.queryByRole("heading", { name: "Jogue na tomada" })).toBeNull();
 });
 
-test("mostra um jogo da Unreal achado sozinho", async () => {
-  const view = viewWith();
-  answers.view = () => ({ ...view, games: [...view.games, { ...base, id: "unreal:Pal", name: "Palworld" }] });
-  answers.install = () => viewWith();
-  render(App);
-  await userEvent.click(await screen.findByRole("button", { name: /^Palworld/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Instalar modo leve" }));
-  expect(calls("install")).toEqual([["install", { game: "unreal:Pal", level: "lighter" }]]);
-});
-
-test("mostra o PC e o que esperar do jogo", async () => {
-  await openFiveM();
-  expect(await screen.findByText(/GTX 750 Ti/)).toBeVisible();
-  expect(screen.getByText(/8 GB de memória, /)).toBeVisible();
-  expect(screen.getByText("Deve rodar com o modo leve")).toBeVisible();
-  expect(screen.getByText(/o recomendado é 16 GB/)).toBeVisible();
-});
-
-test("instala o nível indicado com um clique", async () => {
-  answers.install = () => viewWith({ level: "lighter", holds: true });
-  await openFiveM();
-  expect(await screen.findByRole("radio", { name: /^Mais leve/ })).toBeChecked();
-  await userEvent.click(screen.getByRole("button", { name: "Instalar modo leve" }));
-  expect(calls("install")).toEqual([["install", { game: "fivem", level: "lighter" }]]);
-  expect(await screen.findByText("Modo leve instalado: Mais leve")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Desfazer tudo" })).toBeEnabled();
-});
-
-test("troca de nível e desfaz", async () => {
-  answers.view = () => viewWith({ level: "lighter", holds: true });
-  answers.install = () => viewWith({ level: "lightest", holds: true });
-  answers.undo = () => viewWith();
-  await openFiveM();
-  const change = await screen.findByRole("button", { name: "Trocar nível" });
-  expect(change).toBeDisabled();
-  await userEvent.click(screen.getByRole("radio", { name: /^O mais leve/ }));
-  await userEvent.click(change);
-  expect(calls("install")[0]).toEqual(["install", { game: "fivem", level: "lightest" }]);
-  await userEvent.click(await screen.findByRole("button", { name: "Desfazer tudo" }));
-  expect(calls("undo")).toEqual([["undo", { game: "fivem" }]]);
-  expect(await screen.findByRole("button", { name: "Instalar modo leve" })).toBeVisible();
-});
-
-test("avisa que o jogo trocou as configurações", async () => {
-  answers.view = () => viewWith({ level: "lighter", holds: false });
-  await openFiveM();
-  expect(await screen.findByText(/O jogo trocou parte das configurações/)).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Instalar de novo" }));
-  expect(calls("install")[0]).toEqual(["install", { game: "fivem", level: "lighter" }]);
-});
-
-test("mostra o erro e deixa tentar de novo", async () => {
-  answers.install = () => {
-    throw "Feche o FiveM antes. Ele regrava as configurações quando fecha.";
-  };
-  await openFiveM();
-  await userEvent.click(await screen.findByRole("button", { name: "Instalar modo leve" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Feche o FiveM antes");
-  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeEnabled();
-});
-
-test("jogo aberto: não deixa instalar e explica", async () => {
-  answers.view = () => viewWith({ open: true });
-  await openFiveM();
-  expect(await screen.findByText(/Feche o FiveM para instalar/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Medir agora" })).toBeEnabled();
-});
-
-test("jogo que nunca foi aberto", async () => {
-  await openFiveM();
-  await userEvent.click(await screen.findByRole("button", { name: /GTA V/ }));
-  expect(screen.getByText(/Abra o jogo uma vez, feche e volte aqui/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Instalar modo leve" })).toBeNull();
-});
-
-test("mede e compara antes e depois", async () => {
-  let finish!: (view: View) => void;
-  answers.view = () => viewWith({ open: true });
-  answers.measure = () => new Promise((resolve) => (finish = resolve));
-  await openFiveM();
-  await userEvent.click(await screen.findByRole("button", { name: "Medir agora" }));
-  expect(screen.getByText(/volte para o jogo/)).toBeVisible();
-  finish(
-    viewWith({
-      open: true,
-      level: "lighter",
-      holds: true,
-      measures: { without: { average: 21.6, worst: 8 }, with: { average: 41, worst: 24 }, level: "lighter" },
-      gain: 90,
-    }),
-  );
-  expect(await screen.findByText("90% mais quadros por segundo")).toBeVisible();
-  const before = screen.getByRole("group", { name: "Sem o modo leve" });
-  expect(within(before).getByText("22")).toBeVisible();
-  expect(before.querySelectorAll("rect")).toHaveLength(22);
-});
-
-test("não esconde quando ficou pior", async () => {
-  answers.view = () =>
-    viewWith({
-      level: "light",
-      holds: true,
-      measures: { without: { average: 40, worst: 20 }, with: { average: 36, worst: 20 }, level: "light" },
-      gain: -10,
-    });
-  await openFiveM();
-  expect(await screen.findByText("10% menos quadros por segundo")).toBeVisible();
-});
-
-test("ampliador para os outros jogos", async () => {
-  let finish!: () => void;
-  answers.open_upscaler = () => new Promise<void>((resolve) => (finish = resolve));
-  await openFiveM();
-  await userEvent.click(await screen.findByRole("button", { name: /Outros jogos/ }));
-  await userEvent.click(screen.getByRole("button", { name: "Abrir ampliador" }));
-  listeners.get("download")!.forEach((then) => then({ payload: { done: 5, total: 10 } }));
-  expect(await screen.findByRole("progressbar")).toHaveAttribute("value", "5");
-  finish();
-  await vi.waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
-  expect(screen.getByText(/Alt \+ Shift \+ A/)).toBeVisible();
-});
-
-test("atualiza quando a pessoa volta ao app", async () => {
-  await openFiveM();
-  await screen.findByText("Deve rodar com o modo leve");
-  answers.view = () => viewWith({ open: true });
-  window.dispatchEvent(new Event("focus"));
-  expect(await screen.findByText(/Feche o FiveM para instalar/)).toBeVisible();
-});
-
-test("sem analisar o PC, não diz que um nível é o indicado", async () => {
-  answers.view = () => ({ ...viewWith({ verdict: null }), pc: null });
-  await openFiveM();
-  expect(await screen.findByText(/Não consegui analisar este PC/)).toBeVisible();
-  expect(screen.queryByText("Indicado para o seu PC")).toBeNull();
-  expect(screen.getByRole("button", { name: "Instalar modo leve" })).toBeEnabled();
-});
-
-test("registro estragado: explica e não oferece mexer no jogo", async () => {
-  answers.view = () => viewWith({ problem: "O registro deste jogo estragou." });
-  await openFiveM();
-  expect(await screen.findByRole("alert")).toHaveTextContent("O registro deste jogo estragou.");
-  expect(screen.queryByRole("button", { name: "Instalar modo leve" })).toBeNull();
-});
-
-test("arquivo sumiu com o modo leve instalado: diz que o original está guardado", async () => {
-  answers.view = () => viewWith({ found: false, level: "light" });
-  await openFiveM();
-  expect(await screen.findByText(/As configurações originais continuam guardadas/)).toBeVisible();
-});
-
 test("exame: diz quantas coisas seguram o PC, o pior primeiro, e abre a página do driver", async () => {
   render(App);
   expect(await screen.findByText("2 coisas seguram o seu PC")).toBeVisible();
@@ -470,16 +346,6 @@ test("explica que a janela fecha sozinha quando o jogo abre", async () => {
   expect(screen.getByText(/Esta janela fecha sozinha/)).toHaveTextContent(/ícone perto do relógio/);
 });
 
-test("o ArcaneMP tem página própria, separada da do Hogwarts Legacy", async () => {
-  const view = viewWith();
-  answers.view = () => ({ ...view, games: [...view.games, { ...base, id: "arcanemp", name: "ArcaneMP" }] });
-  render(App);
-  await userEvent.click(await screen.findByRole("button", { name: /^ArcaneMP/ }));
-  expect(screen.getByText(/detalhe da multidão no mínimo/)).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: /^Hogwarts Legacy/ }));
-  expect(screen.getByText(/O ArcaneMP tem configurações próprias/)).toBeVisible();
-});
-
 test("copia um relatório para mandar a quem vai ajudar", async () => {
   answers.exam = () => ({
     ...withErrors("bad"),
@@ -493,6 +359,7 @@ test("copia um relatório para mandar a quem vai ajudar", async () => {
   answers.monster = () => monsterWith({ on: true });
   answers.guard = () =>
     guardWith({ last: { name: "FiveM", exe: "FiveM.exe", minutes: 95, held: ["chrome"] } });
+  answers.voice = () => voiceWith({ on: true, using: "Headset do João" });
   let copied = "";
   let works = true;
   const writeText = async (text: string) => {
@@ -517,9 +384,13 @@ test("copia um relatório para mandar a quem vai ajudar", async () => {
     "Vigia: ligado",
     "Última partida: FiveM, 95 min. Segurou chrome.",
     "Prioridade para o jogo",
+    "- FiveM: Seu PC tem 8 GB de memória e o recomendado é 16 GB.",
+    "Modificador de voz: ligado, microfone virtual instalado",
   ]) {
     expect(copied).toContain(line);
   }
+  // O nome de um fone sem fio costuma ter o nome da pessoa.
+  expect(copied).not.toContain("João");
   // Se o Windows não deixar copiar, a pessoa ainda consegue.
   works = false;
   await userEvent.click(screen.getByRole("button", { name: "Copiar relatório" }));
@@ -528,7 +399,7 @@ test("copia um relatório para mandar a quem vai ajudar", async () => {
 
 test("liga só o que está marcado, no Windows e nos jogos encontrados", async () => {
   answers.turn_on = () => ({
-    view: viewWith({ level: "lighter", holds: true }),
+    view: viewWith({ level: "lighter" }),
     monster: monsterWith({ on: true }),
     problems: [],
   });
@@ -542,7 +413,6 @@ test("liga só o que está marcado, no Windows e nos jogos encontrados", async (
   await userEvent.click(screen.getByRole("button", { name: "Ligar Modo Monstro" }));
   expect(calls("turn_on")).toEqual([["turn_on", { tunings: ["gravacao"], games: ["fivem"] }]]);
   expect(await screen.findByRole("button", { name: "Voltar tudo ao que era" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^FiveM/ })).toHaveTextContent("Mais leve, instalado");
 });
 
 test("mostra o que o Windows recusou e desliga tudo", async () => {
@@ -568,13 +438,6 @@ test("registro do Modo Monstro estragado: explica e não deixa ligar", async () 
   expect(screen.getByRole("button", { name: "Ligar Modo Monstro" })).toBeDisabled();
 });
 
-test("medição aponta quem segura o FPS", async () => {
-  const fps = { average: 48, worst: 22, limit: "cpu" as const };
-  answers.view = () => viewWith({ measures: { without: fps, with: null, level: null } });
-  await openFiveM();
-  expect(await screen.findByText(/O processador está no limite/)).toBeVisible();
-});
-
 test("quem já tinha o Modo Monstro liga o que falta e vê o vigia ligado", async () => {
   answers.monster = () => monsterWith({ on: true });
   answers.guard = () => guardWith({ on: false, auto_light: false });
@@ -596,16 +459,21 @@ function late<T>() {
 }
 
 test("uma leitura atrasada não apaga o que a pessoa acabou de fazer", async () => {
-  await openFiveM();
+  render(App);
+  await screen.findByText("De olho");
   const old = late<View>();
   answers.view = () => old.waiting;
-  answers.install = () => viewWith({ level: "lighter", holds: true });
+  answers.turn_on = () => ({
+    view: viewWith({ level: "lighter", pixels: 56 }),
+    monster: monsterWith({ on: true }),
+    problems: [],
+  });
   window.dispatchEvent(new Event("focus"));
-  await userEvent.click(await screen.findByRole("button", { name: /^Instalar/ }));
-  expect(await screen.findByRole("button", { name: /^FiveM Mais leve, instalado/ })).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Ligar Modo Monstro" }));
+  expect(await screen.findByText(/FiveM: desenha 56% dos pontos/)).toBeVisible();
   old.answer(viewWith());
   await new Promise((resolve) => setTimeout(resolve));
-  expect(screen.getByRole("button", { name: /^FiveM Mais leve, instalado/ })).toBeVisible();
+  expect(screen.getByText(/FiveM: desenha 56% dos pontos/)).toBeVisible();
 });
 
 test("um aviso atrasado do vigia não desfaz o botão que a pessoa apertou", async () => {
@@ -649,40 +517,20 @@ test("problemas e programas com o mesmo nome não quebram a tela", async () => {
   expect(await screen.findAllByText(/Atualizador: o Windows/)).toHaveLength(2);
 });
 
-test("a medição continua na tela quando a pessoa troca de página", async () => {
-  const slow = late<View>();
-  answers.measure = () => slow.waiting;
-  await openFiveM();
-  await userEvent.click(await screen.findByRole("button", { name: "Medir agora" }));
-  await userEvent.click(screen.getByRole("button", { name: /^Outros jogos/ }));
-  await userEvent.click(screen.getByRole("button", { name: /^FiveM/ }));
-  expect(await screen.findByRole("button", { name: "Medindo…" })).toBeDisabled();
-  slow.answer(viewWith({ measures: { without: { average: 48, worst: 22 }, with: null, level: null } }));
-  expect(await screen.findByRole("button", { name: "Medir agora" })).toBeEnabled();
-});
-
 const piece = async (name: string) => within(await screen.findByRole("article", { name }));
 
 test("a Supernova e o Kaibam dizem o que fazem de verdade neste PC", async () => {
-  answers.view = () => viewWith({ level: "lighter", holds: true, pixels: 56, gain: 38 });
+  answers.view = () => viewWith({ level: "lighter", pixels: 56 });
   render(App);
   const supernova = await piece("Supernova 5000");
   expect(supernova.getByText("Pronta, esperando um jogo")).toBeVisible();
   expect(supernova.getByText(/em cima da NVIDIA GeForce GTX 750 Ti/)).toBeVisible();
   expect(supernova.getByText(/FiveM: desenha 56% dos pontos/)).toBeVisible();
-  expect(supernova.getByText(/Medido no FiveM: 38%\s+mais quadros/)).toBeVisible();
   expect(supernova.queryByText(/duas placas/)).toBeNull();
   const kaibam = await piece("Kaibam 777");
   expect(kaibam.getByText(/só usam 1 dos 6 núcleos. Os outros 5 ficam livres deles/)).toBeVisible();
   expect(screen.getByText(/Força nova elas não criam/)).toBeVisible();
   expect(screen.getByRole("link", { name: /^Placa de vídeo com Supernova 5000: dá para melhorar/ })).toBeVisible();
-});
-
-test("a Supernova não inventa ganho que não foi medido", async () => {
-  render(App);
-  const supernova = await piece("Supernova 5000");
-  expect(supernova.getByText(/ainda não foi medido/)).toBeVisible();
-  expect(supernova.queryByText(/mais quadros/)).toBeNull();
 });
 
 test("notebook com duas placas e processador pequeno", async () => {
@@ -739,95 +587,104 @@ test("a atualização que falha explica e deixa tentar de novo", async () => {
   expect(screen.getByRole("button", { name: "Atualizar agora" })).toBeEnabled();
 });
 
-const measured = { without: null, with: { average: 42, worst: 28, limit: "gpu" as const }, level: "lighter" as const };
-
-test("a Supernova diz o que falta para a meta e espera o jogo fechar", async () => {
-  answers.view = () =>
-    viewWith({
-      open: true,
-      level: "lighter",
-      holds: true,
-      floor: "supernova",
-      measures: measured,
-      aim: { goal: 60, step: { what: "next", level: "lightest", cap: null }, status: "waiting" },
-    });
-  answers.skip = () => viewWith({ open: true, level: "lighter", holds: true, measures: measured });
-  await openFiveM();
-  const goal = within(await screen.findByRole("region", { name: "Meta da Supernova 5000" }));
-  expect(goal.getByText(/A placa de vídeo está no limite/)).toBeVisible();
-  expect(goal.getByText(/Feche o FiveM/)).toHaveTextContent("nível O mais leve");
-  await userEvent.click(goal.getByRole("button", { name: "Não mudar" }));
-  expect(calls("skip")).toEqual([["skip", { game: "fivem" }]]);
-  expect(goal.queryByText(/Feche o FiveM/)).toBeNull();
-});
-
-test("a pessoa muda a meta", async () => {
-  answers.set_goal = () => viewWith({ aim: { goal: 144, step: null, status: "idle" } });
-  await openFiveM();
-  const goal = await screen.findByRole("combobox", { name: /quadros por segundo/ });
-  expect(goal).toHaveValue("60");
-  await userEvent.selectOptions(goal, "144");
-  expect(calls("set_goal")).toEqual([["set_goal", { game: "fivem", goal: 144 }]]);
-  expect(goal).toHaveValue("144");
-});
-
-test("conta o que entrou, quando chegou e quando não dá mais", async () => {
-  const cases: [Partial<Game>, RegExp][] = [
-    [
-      { aim: { goal: 60, step: { what: "next", level: "lighter", cap: 60 }, status: "applied" } },
-      /Entrou: nível Mais leve, com limite de 60 quadros/,
-    ],
-    [{ aim: { goal: 60, step: { what: "reached" }, status: "idle" } }, /Meta batida/],
-    [
-      { aim: { goal: 60, step: { what: "floor", limit: "cpu" }, status: "idle" } },
-      /já cortou tudo o que este jogo deixa/,
-    ],
-    [
-      { aim: { goal: 60, step: { what: "next", level: "lighter", cap: null }, status: "failed" } },
-      /Não consegui colocar/,
-    ],
-  ];
-  for (const [state, text] of cases) {
-    answers.view = () => viewWith({ level: "lighter", holds: true, measures: measured, ...state });
-    await openFiveM();
-    expect(await screen.findByText(text)).toBeVisible();
-    cleanup();
-  }
-});
-
-test("a medição sem o modo leve indica por onde começar", async () => {
-  answers.view = () =>
-    viewWith({
-      measures: { without: { average: 30, worst: 20, limit: "cpu" }, with: null, level: null },
-      aim: { goal: 60, step: { what: "next", level: "lightest", cap: null }, status: "idle" },
-    });
-  await openFiveM();
-  expect(await screen.findByRole("radio", { name: /^O mais leve/ })).toBeChecked();
-  expect(screen.getByText("Indicado pela medição")).toBeVisible();
-  expect(screen.queryByText("Indicado para o seu PC")).toBeNull();
-});
-
-test("o nível Supernova só aparece nos jogos em que ele muda algo", async () => {
-  const view = viewWith();
-  answers.view = () => ({
-    ...view,
-    games: view.games.map((game) => (game.id === "hogwarts" ? { ...game, floor: "supernova" as const } : game)),
-  });
-  await openFiveM();
-  await screen.findByRole("radio", { name: /^O mais leve/ });
-  expect(screen.queryByRole("radio", { name: /^Supernova/ })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: /^Hogwarts Legacy/ }));
-  expect(screen.getByRole("radio", { name: /^Supernova/ })).toBeVisible();
-});
-
-test("com o limite ligado, explica que o FPS para na meta de propósito", async () => {
-  const measures = {
-    without: { average: 70, worst: 20 },
-    with: { average: 60, worst: 52 },
-    level: "lighter" as const,
+async function openVoice(first: Partial<Voice> = {}) {
+  answers.voice = () => voiceWith(first);
+  const page = render(App);
+  await userEvent.click(await screen.findByRole("button", { name: /^Modificador de voz/ }));
+  await screen.findByRole("group", { name: "Escolha a voz" });
+  return page;
+}
+/** Uma ordem que muda a situação, como no programa de verdade. */
+const answer = (command: string, next: Partial<Voice>) => {
+  answers[command] = () => {
+    answers.voice = () => voiceWith(next);
+    return voiceWith(next);
   };
-  answers.view = () => viewWith({ level: "lighter", holds: true, measures, gain: -14, cap: 60 });
-  await openFiveM();
-  expect(await screen.findByText("14% menos quadros por segundo")).toBeVisible();
-  expect(screen.getByText(/para em 60 de propósito/)).toHaveTextContent("Nas travadas, foi de 20 para 52");
+};
+
+test("voz: instala o microfone virtual, com o nome de quem fez, e pede para reiniciar", async () => {
+  await openVoice({ cable: false });
+  expect(screen.getByRole("heading", { name: "Falta o microfone virtual" })).toBeVisible();
+  expect(screen.getByText(/VB-CABLE, da VB-Audio.*vive de doações/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Ligar modificador" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "www.vb-cable.com" }));
+  expect(calls("open_link")).toEqual([["open_link", { link: "cable" }]]);
+
+  const installed = late<Voice>();
+  answers.install_cable = () => installed.waiting;
+  await userEvent.click(screen.getByRole("button", { name: "Instalar microfone virtual" }));
+  listeners.get("download")!.forEach((then) => then({ payload: { done: 1, total: 2 } }));
+  expect(await screen.findByRole("button", { name: "Baixando…" })).toBeDisabled();
+  listeners.get("download")!.forEach((then) => then({ payload: { done: 2, total: 2 } }));
+  expect(await screen.findByRole("button", { name: "Instalando…" })).toBeDisabled();
+  answers.voice = () => voiceWith({ cable: false, restart: true });
+  installed.answer(voiceWith({ cable: false, restart: true }));
+  expect(await screen.findByRole("heading", { name: "Falta reiniciar o PC" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Instalar de novo" })).toBeEnabled();
+});
+
+test("voz: liga, mostra quando está no ar, e desliga", async () => {
+  await openVoice();
+  expect(screen.queryByRole("heading", { name: "Falta o microfone virtual" })).toBeNull();
+  answer("set_voice", { on: true });
+  await userEvent.click(screen.getByRole("button", { name: "Ligar modificador" }));
+  expect(calls("set_voice")).toEqual([["set_voice", { on: true }]]);
+  expect(await screen.findByRole("button", { name: /^Modificador de voz Ligado/ })).toBeVisible();
+  answers.voice = () => voiceWith({ on: true, live: true, level: 0.25 });
+  listeners.get("voice")!.forEach((then) => then({ payload: null }));
+  expect(await screen.findByText("No ar")).toBeVisible();
+  expect(screen.getByRole("meter", { name: "Volume da sua fala" })).toHaveAttribute("aria-valuenow", "25");
+  answer("set_voice", {});
+  await userEvent.click(screen.getByRole("button", { name: "Desligar modificador" }));
+  expect(await screen.findByText("Os jogos ouvem a sua voz de verdade.")).toBeVisible();
+});
+
+test("voz: escolhe a voz, o ajuste fino e o microfone", async () => {
+  await openVoice({ tone: 2 });
+  expect(screen.getByRole("radio", { name: /^Grave/ })).toBeChecked();
+  expect(screen.getAllByRole("radio")).toHaveLength(10);
+  answer("choose_voice", { kind: "robot", tone: 2 });
+  await userEvent.click(screen.getByRole("radio", { name: /^Robô/ }));
+  expect(calls("choose_voice")).toEqual([["choose_voice", { kind: "robot", tone: 2 }]]);
+  const slider = screen.getByRole("slider", { name: /^Ajuste fino/ });
+  expect(slider).toHaveAttribute("aria-valuetext", "2 pontos mais fina");
+  await fireEvent.change(slider, { target: { value: "-1" } });
+  expect(calls("choose_voice")[1]).toEqual(["choose_voice", { kind: "robot", tone: -1 }]);
+
+  const mic = screen.getByRole("combobox", { name: "Seu microfone de verdade" });
+  expect(within(mic).getAllByRole("option").map((one) => one.textContent)).toEqual([
+    "O que o Windows usa (Microfone (Realtek))",
+    "Microfone (Realtek)",
+    "Headset",
+  ]);
+  answer("choose_mic", { mic: "b", using: "Headset" });
+  await userEvent.selectOptions(mic, "Headset");
+  await userEvent.selectOptions(mic, "");
+  expect(calls("choose_mic")).toEqual([
+    ["choose_mic", { mic: "b" }],
+    ["choose_mic", { mic: null }],
+  ]);
+});
+
+test("voz: a pessoa se ouve antes de instalar qualquer coisa, e sair da página para isso", async () => {
+  await openVoice({ cable: false });
+  answer("hear_voice", { cable: false, hearing: true });
+  await userEvent.click(screen.getByRole("button", { name: "Ouvir a minha voz" }));
+  expect(await screen.findByText(/Use fone de ouvido/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^Modo Monstro/ }));
+  expect(calls("hear_voice")).toEqual([
+    ["hear_voice", { on: true }],
+    ["hear_voice", { on: false }],
+  ]);
+});
+
+test("voz: diz o que deu errado e onde arrumar", async () => {
+  await openVoice({ on: true, problem: "O Windows não deixou: o acesso ao microfone está bloqueado." });
+  expect(screen.getByRole("alert")).toHaveTextContent(/está bloqueado/);
+  await userEvent.click(screen.getByRole("button", { name: "Abrir ajustes do microfone" }));
+  expect(calls("open_link")).toEqual([["open_link", { link: "mic-settings" }]]);
+  answers.set_voice = () => Promise.reject("O Windows não deixou.");
+  await userEvent.click(screen.getByRole("button", { name: "Desligar modificador" }));
+  expect(await screen.findByText("O Windows não deixou.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Desligar modificador" })).toBeEnabled();
 });

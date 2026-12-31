@@ -1,5 +1,4 @@
 //! Lógica do RodaLeve, sem interface.
-pub mod aim;
 pub mod cores;
 pub mod crash;
 pub mod desk;
@@ -9,14 +8,14 @@ pub mod engine;
 pub mod events;
 pub mod exam;
 pub mod facts;
-pub mod fps;
 pub mod games;
 pub mod guard;
 pub mod hardware;
 pub mod light;
 pub mod monster;
 pub mod process;
+pub mod session;
 pub mod system;
 pub mod update;
-pub mod upscale;
 pub mod verdict;
+pub mod voice;

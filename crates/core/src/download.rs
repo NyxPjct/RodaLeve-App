@@ -1,4 +1,4 @@
-//! Baixa o medidor e o ampliador: versão fixa, conferida por SHA-256.
+//! Baixa um programa de versão fixa, conferida por SHA-256.
 
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-const MARKER: &str = ".versao";
 const MAX_SIZE: u64 = 300 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -19,30 +18,6 @@ pub struct Package {
     pub exe: String,
     /// O download é um zip, ou já é o programa?
     pub zipped: bool,
-}
-
-impl Package {
-    /// Medidor de quadros por segundo, da Intel (MIT).
-    pub fn presentmon() -> Self {
-        Self {
-            url: "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe".into(),
-            sha256: "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a".into(),
-            exe: "PresentMon.exe".into(),
-            zipped: false,
-        }
-    }
-
-    /// Ampliador de imagem (GPL-3.0).
-    pub fn magpie() -> Self {
-        Self {
-            url:
-                "https://github.com/Blinue/Magpie/releases/download/v0.12.1/Magpie-v0.12.1-x64.zip"
-                    .into(),
-            sha256: "8bc8bc233438f546b7996b00b21d7376f4f7d3d8a4940e6a8800babd2225b2de".into(),
-            exe: "Magpie.exe".into(),
-            zipped: true,
-        }
-    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -73,12 +48,9 @@ fn hash(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// O medidor roda como administrador, então é conferido de novo a cada uso.
+/// O programa já baixado ainda é o mesmo? De um zip só dá para saber baixando de novo.
 fn intact(package: &Package, exe: &Path) -> bool {
-    if package.zipped {
-        return exe.is_file();
-    }
-    fs::read(exe).is_ok_and(|bytes| hash(&bytes) == package.sha256)
+    !package.zipped && fs::read(exe).is_ok_and(|bytes| hash(&bytes) == package.sha256)
 }
 
 async fn fetch(
@@ -134,8 +106,7 @@ pub async fn ensure(
     progress: impl Fn(u64, Option<u64>),
 ) -> Result<PathBuf, DownloadError> {
     let exe = dir.join(&package.exe);
-    let installed = fs::read_to_string(dir.join(MARKER)).unwrap_or_default();
-    if installed == package.sha256 && intact(package, &exe) {
+    if intact(package, &exe) {
         return Ok(exe);
     }
     let body = fetch(package, &progress).await?;
@@ -148,7 +119,6 @@ pub async fn ensure(
         } else {
             fs::write(partial.join(&package.exe), &body)?;
         }
-        fs::write(partial.join(MARKER), &package.sha256)?;
         remove_dir(dir)?;
         fs::rename(&partial, dir)?;
         Ok(())
@@ -216,7 +186,9 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_skips_when_present() {
-        let (_server, package) = serve(zip_with("App/app.exe", b"oi"), 1).await;
+        let (_server, mut package) = serve(b"programa".to_vec(), 1).await;
+        package.exe = "programa.exe".into();
+        package.zipped = false;
         let dir = tempfile::tempdir().unwrap();
         for _ in 0..2 {
             ensure(&package, &dir.path().join("p"), |_, _| {})
@@ -262,14 +234,28 @@ mod tests {
 
     #[tokio::test]
     async fn tampered_program_is_downloaded_again() {
-        let (_server, mut package) = serve(b"medidor".to_vec(), 2).await;
-        package.exe = "medidor.exe".into();
+        let (_server, mut package) = serve(b"programa".to_vec(), 2).await;
+        package.exe = "programa.exe".into();
         package.zipped = false;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("p");
         let exe = ensure(&package, &target, |_, _| {}).await.unwrap();
         std::fs::write(&exe, "trocado").unwrap();
         let exe = ensure(&package, &target, |_, _| {}).await.unwrap();
-        assert_eq!(std::fs::read(exe).unwrap(), b"medidor");
+        assert_eq!(std::fs::read(exe).unwrap(), b"programa");
+    }
+
+    /// Um arquivo trocado dentro da pasta de um zip não pode ser aberto como administrador.
+    #[tokio::test]
+    async fn a_zip_is_always_fresh() {
+        let (_server, package) = serve(zip_with("App/app.exe", b"oi"), 2).await;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("p");
+        let exe = ensure(&package, &target, |_, _| {}).await.unwrap();
+        std::fs::write(&exe, "trocado").unwrap();
+        std::fs::write(target.join("App/a-mais.dll"), "intruso").unwrap();
+        let exe = ensure(&package, &target, |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"oi");
+        assert!(!target.join("App/a-mais.dll").exists());
     }
 }

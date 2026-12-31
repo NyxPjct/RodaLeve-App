@@ -1,9 +1,8 @@
 //! Modo leve em jogos feitos na Unreal, achados sozinhos.
 
 use rodaleve_core::{
-    aim::Tune,
     games::{Folders, GameId, Level, discover},
-    light::{Light, LightError},
+    light::{Light, LightError, Tune},
 };
 use std::{fs, path::PathBuf};
 
@@ -167,7 +166,6 @@ fn the_cap_uses_the_games_own_limit_and_goes_back() {
     let path = home.game("Pal", "Windows", &text);
     let game = GameId::Unreal("Pal".into());
     let light = home.light();
-    assert!(light.can_cap(&game).unwrap());
     let tune = Tune {
         level: Level::Light,
         cap: Some(75),
@@ -190,7 +188,6 @@ fn a_game_without_its_own_limit_is_not_given_one() {
     let path = home.game("Pal", "Windows", &text);
     let game = GameId::Unreal("Pal".into());
     let light = home.light();
-    assert!(!light.can_cap(&game).unwrap());
     let tune = Tune {
         level: Level::Light,
         cap: Some(60),

@@ -231,3 +231,19 @@ fn arcanemp_warns_when_memory_may_run_out() {
     assert!(!warned(&GameId::ArcaneMp, 32_600));
     assert!(!warned(&GameId::Hogwarts, 16_300));
 }
+
+/// Muito abaixo do mínimo, o Modo Monstro já entra com o nível mais fundo que o jogo tem.
+#[test]
+fn far_below_the_minimum_gets_the_deepest_level() {
+    let mut pc = pc(15_400, "Radeon 500 Series", 2_048);
+    pc.gpus.push(Gpu {
+        name: "AMD Radeon R7 Graphics".into(),
+        vram_mb: 512,
+    });
+    for game in [GameId::ArcaneMp, GameId::Hogwarts] {
+        let verdict = judge(&game, &pc);
+        assert_eq!(verdict.rating, Rating::Unlikely);
+        assert_eq!(verdict.level, Level::Supernova);
+    }
+    assert_eq!(judge(&GameId::FiveM, &pc).level, Level::Lightest);
+}

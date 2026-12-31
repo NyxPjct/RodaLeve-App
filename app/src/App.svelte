@@ -1,22 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
-  import { levelName, onGuard, view as load, type GameId, type Job, type View } from "./api";
-  import GamePage from "./Game.svelte";
+  import { onGuard, view as load, type View } from "./api";
   import MonsterPage from "./Monster.svelte";
   import Update from "./Update.svelte";
-  import Upscaler from "./Upscaler.svelte";
+  import VoicePage from "./Voice.svelte";
 
   let view = $state<View | null>(null);
-  let page = $state<GameId | "monster" | "others">("monster");
+  let page = $state<"monster" | "voice">("monster");
   let monsterOn = $state(false);
+  let voiceOn = $state(false);
   let error = $state("");
-  /** Continua aqui quando a pessoa troca de página no meio. */
-  const jobs = new SvelteMap<GameId, Job>();
   /** Muda quando a pessoa faz algo, para uma leitura atrasada não apagar o resultado. */
   let changes = 0;
 
-  let game = $derived(view?.games.find((game) => game.id === page));
   let pc = $derived(view?.pc);
 
   function show(next: View) {
@@ -54,20 +50,10 @@
           <span>{monsterOn ? "Ligado" : "Seu PC inteiro"}</span>
         </button>
       </li>
-      {#each view?.games ?? [] as item (item.id)}
-        <li>
-          <button aria-current={page === item.id ? "page" : undefined} onclick={() => (page = item.id)}>
-            {item.name}
-            <span>
-              {#if item.level}{levelName(item.level)}, instalado{:else if item.found}Sem modo leve{:else}Não encontrado{/if}
-            </span>
-          </button>
-        </li>
-      {/each}
       <li>
-        <button aria-current={page === "others" ? "page" : undefined} onclick={() => (page = "others")}>
-          Outros jogos
-          <span>Ampliador de imagem</span>
+        <button aria-current={page === "voice" ? "page" : undefined} onclick={() => (page = "voice")}>
+          Modificador de voz
+          <span>{voiceOn ? "Ligado" : "Para jogos com microfone"}</span>
         </button>
       </li>
     </ul>
@@ -88,12 +74,8 @@
     {#if error}<p class="notice error" role="alert">{error}</p>{/if}
     {#if page === "monster" && view}
       <MonsterPage {view} onview={show} onstate={(on) => (monsterOn = on)} />
-    {:else if page === "others"}
-      <Upscaler />
-    {:else if game}
-      {#key game.id}
-        <GamePage {game} {jobs} onview={show} />
-      {/key}
+    {:else if page === "voice"}
+      <VoicePage onstate={(on) => (voiceOn = on)} />
     {/if}
   </main>
 </div>

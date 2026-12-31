@@ -9,6 +9,8 @@ use rodaleve_core::{
     guard::{self, RESCUE},
     hardware,
     monster::HIDDEN,
+    session,
+    voice::{self, Voice},
 };
 use std::{
     fs::File,
@@ -33,9 +35,6 @@ const AFTER_CLOSING: u32 = 4;
 /// Quantos segundos com o jogo na frente até a janela sair da memória. Ela é uma página da web, então
 /// aberta atrás do jogo ela disputa memória e placa de vídeo com ele.
 const CLOSE_WINDOW: u64 = 10;
-
-/// De quantos em quantos segundos vê se fechou o jogo que tem um ajuste esperando.
-const CHECK_WAITING: u32 = 3;
 
 /// Volta tudo ao que era e sai. O desinstalador usa.
 const UNDO: &str = "--desfaz";
@@ -133,7 +132,6 @@ fn add_tray(app: &tauri::App) -> tauri::Result<()> {
 fn watch(app: AppHandle, engine: Arc<Engine>) {
     thread::spawn(move || {
         let mut light_in = AFTER_CLOSING;
-        let mut second = 0_u32;
         loop {
             thread::sleep(Duration::from_secs(1));
             let round = catch_unwind(AssertUnwindSafe(|| {
@@ -144,19 +142,6 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
                     light_in.saturating_sub(1)
                 };
                 let mut changed = tick.changed;
-                second = second.wrapping_add(1);
-                // Durante a partida que o vigia acompanha, não há o que procurar.
-                if second.is_multiple_of(CHECK_WAITING)
-                    && engine.is_waiting()
-                    && !engine.guard().is_playing()
-                    && engine.settle()
-                {
-                    changed = true;
-                    // Só estava aberto para isto.
-                    if !commands::is_needed(&engine) && app.webview_windows().is_empty() {
-                        app.exit(0);
-                    }
-                }
                 if light_in == 0 {
                     light_in = CHECK_LIGHT;
                     // Lê o disco, e com um jogo aberto não haveria o que mudar.
@@ -186,12 +171,26 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
     });
 }
 
+/// O modificador de voz. A voz mesmo passa em outra linha, que esta só abre e fecha.
+fn watch_voice(app: AppHandle, voice: Arc<Voice>) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_millis(500));
+            if catch_unwind(AssertUnwindSafe(|| voice.tick())).unwrap_or_default() {
+                let _ = app.emit("voice", ());
+            }
+        }
+    });
+}
+
 fn main() {
     let mut arguments = std::env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == RESCUE) {
         let parent = arguments.next().and_then(|id| id.to_str()?.parse().ok());
         if let (Some(parent), Some(data)) = (parent, arguments.next()) {
-            guard::rescue(parent, PathBuf::from(data));
+            let data = PathBuf::from(data);
+            guard::rescue(parent, data.clone());
+            voice::rescue(Box::new(voice::Windows::new()), data);
         }
         return;
     }
@@ -220,10 +219,12 @@ fn main() {
             };
             let records = data.join("jogos");
             let engine = Arc::new(Engine::new(folders, records.clone(), hardware::detect()));
+            let voice = Arc::new(Voice::new(Box::new(voice::Windows::new()), records.clone()));
             if undo {
-                let problems = engine
+                let mut problems = engine
                     .turn_off()
                     .unwrap_or_else(|error| vec![error.to_string()]);
+                problems.extend(voice.set_on(false).err().map(|error| error.to_string()));
                 for problem in &problems {
                     tracing::warn!("{problem}");
                 }
@@ -232,9 +233,9 @@ fn main() {
             engine.retire();
             // O instalador desta versão já fez o trabalho dele. Se ainda estiver aberto, fica para a próxima.
             let _ = std::fs::remove_dir_all(data.join(commands::UPDATE));
-            app.manage(App::new(Arc::clone(&engine), data));
+            app.manage(App::new(Arc::clone(&engine), Arc::clone(&voice), data));
             let hidden = std::env::args().any(|argument| argument == HIDDEN);
-            if hidden && !engine.guard().is_on() {
+            if hidden && !app.state::<App>().is_needed() {
                 app.handle().exit(0);
                 return Ok(());
             }
@@ -243,8 +244,13 @@ fn main() {
                 tracing::warn!("sem ícone perto do relógio: {error}");
             }
             engine.keep_startup();
+            voice.keep_startup();
             start_rescuer(&records);
             watch(app.handle().clone(), engine);
+            watch_voice(app.handle().clone(), voice);
+            // Desligar o PC fecha o programa sem avisar, e o microfone tem que voltar antes.
+            let handle = app.handle().clone();
+            session::on_end(move || handle.state::<App>().close());
             if !hidden {
                 show(app.handle());
             }
@@ -252,11 +258,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::view,
-            commands::install,
-            commands::undo,
-            commands::set_goal,
-            commands::skip,
-            commands::measure,
             commands::exam,
             commands::monster,
             commands::turn_on,
@@ -266,9 +267,15 @@ fn main() {
             commands::set_auto_light,
             commands::choose_care,
             commands::mark_game,
+            commands::voice,
+            commands::set_voice,
+            commands::choose_voice,
+            commands::choose_mic,
+            commands::hear_voice,
+            commands::install_cable,
+            commands::remove_cable,
             commands::open_link,
             commands::open_amd,
-            commands::open_upscaler,
             commands::version,
             commands::find_update,
             commands::update,

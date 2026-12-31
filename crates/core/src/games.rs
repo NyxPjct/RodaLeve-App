@@ -1,8 +1,8 @@
 //! Os jogos conhecidos, onde guardam as configurações e o que cada nível muda.
 
 use crate::{
-    aim::Tune,
     edit::{self, Format, Text},
+    light::Tune,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -148,10 +148,6 @@ pub enum Level {
     Lightest,
     /// O fundo do poço, só nos jogos em que ainda há o que cortar.
     Supernova,
-}
-
-impl Level {
-    pub const ALL: [Self; 4] = [Self::Light, Self::Lighter, Self::Lightest, Self::Supernova];
 }
 
 /// Pastas do usuário no Windows.
@@ -425,7 +421,7 @@ impl GameId {
     }
 
     /// As seções em que o jogo guarda o próprio limite de quadros. O GTA V não tem um.
-    pub(crate) fn cap_sections<'a>(&self, texts: &[&'a str]) -> impl Iterator<Item = &'a str> {
+    fn cap_sections<'a>(&self, texts: &[&'a str]) -> impl Iterator<Item = &'a str> {
         let text = match self {
             Self::GtaV | Self::FiveM => "",
             Self::Hogwarts | Self::ArcaneMp | Self::Unreal(_) => {

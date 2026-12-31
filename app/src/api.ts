@@ -5,40 +5,14 @@ import { listen } from "@tauri-apps/api/event";
 export type GameId = string;
 export type Level = "light" | "lighter" | "lightest" | "supernova";
 export type Rating = "good" | "fair" | "poor" | "unlikely" | "unknown";
-/** `worst` é a média do 1% de quadros mais lentos. */
-export type Fps = { average: number; worst: number; limit?: Limit | null };
-
-export type Limit = "gpu" | "cpu" | "cap";
-/** O que a Supernova decidiu depois da última medição. */
-export type Step =
-  | { what: "reached" }
-  | { what: "next"; level: Level; cap: number | null }
-  | { what: "capped" }
-  | { what: "floor"; limit: Limit | null };
-export type Aim = {
-  goal: number;
-  step: Step | null;
-  /** `waiting`: entra quando o jogo fechar. `applied`: entrou, e falta medir de novo. */
-  status: "idle" | "waiting" | "applied" | "failed";
-};
-
 export type Game = {
   id: GameId;
   name: string;
   found: boolean;
-  open: boolean;
   verdict: { rating: Rating; reasons: string[]; level: Level } | null;
   level: Level | null;
-  /** Limite de quadros que o modo leve deixou no jogo. */
-  cap: number | null;
-  /** O último nível que ainda muda algo neste jogo. */
-  floor: Level;
-  aim: Aim;
-  holds: boolean;
   /** Quantos por cento dos pontos da tela o jogo desenha; o resto é ampliado. */
   pixels: number | null;
-  measures: { without: Fps | null; with: Fps | null; level: Level | null };
-  gain: number | null;
   /** Algo impede de mexer neste jogo. */
   problem: string | null;
 };
@@ -48,7 +22,13 @@ export type Progress = { done: number; total: number | null };
 
 export type State = "bad" | "improve" | "unknown" | "good";
 export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power" | "errors" | "crashes";
-export type Link = "amd-driver" | "nvidia-driver" | "intel-driver" | "screen-settings";
+export type Link =
+  | "amd-driver"
+  | "nvidia-driver"
+  | "intel-driver"
+  | "screen-settings"
+  | "cable"
+  | "mic-settings";
 export type Part = {
   id: PartId;
   name: string;
@@ -102,8 +82,39 @@ export type Guard = {
   cores: { total: number; shared: number };
 };
 
-/** Uma medição ou mudança em andamento em um jogo, e o que deu errado na última. */
-export type Job = { what: "install" | "undo" | "measure" | "goal" | null; error: string };
+export type VoiceKind =
+  | "deep"
+  | "monster"
+  | "man"
+  | "woman"
+  | "high"
+  | "squirrel"
+  | "robot"
+  | "radio"
+  | "cave"
+  | "normal";
+export type Voice = {
+  on: boolean;
+  kind: VoiceKind;
+  /** O ajuste fino, em meios-tons, de -12 a 12. */
+  tone: number;
+  /** O microfone virtual está instalado. */
+  cable: boolean;
+  /** Falta reiniciar o PC para ele aparecer. */
+  restart: boolean;
+  mics: { id: string; name: string }[];
+  /** O escolhido. `null`: o que o Windows usa. */
+  mic: string | null;
+  /** O nome do que está valendo. */
+  using: string | null;
+  /** Um programa está ouvindo a voz mudada agora. */
+  live: boolean;
+  /** A pessoa está se ouvindo. */
+  hearing: boolean;
+  /** O volume da fala, de 0 a 1. */
+  level: number;
+  problem: string | null;
+};
 
 /** Uma versão mais nova do RodaLeve, com o que mudou nela. */
 export type News = { version: string; notes: string };
@@ -118,6 +129,14 @@ export const setAutoLight = (on: boolean) => invoke<Guard>("set_auto_light", { o
 export const chooseCare = (exe: string, care: Care | null) => invoke<Guard>("choose_care", { exe, care });
 export const markGame = (exe: string, isGame: boolean | null) => invoke<Guard>("mark_game", { exe, isGame });
 export const onGuard = (then: () => void) => listen("guard", then);
+export const voice = () => invoke<Voice>("voice");
+export const setVoice = (on: boolean) => invoke<Voice>("set_voice", { on });
+export const chooseVoice = (kind: VoiceKind, tone: number) => invoke<Voice>("choose_voice", { kind, tone });
+export const chooseMic = (mic: string | null) => invoke<Voice>("choose_mic", { mic });
+export const hearVoice = (on: boolean) => invoke<Voice>("hear_voice", { on });
+export const installCable = () => invoke<Voice>("install_cable");
+export const removeCable = () => invoke<Voice>("remove_cable");
+export const onVoice = (then: () => void) => listen("voice", then);
 export const openAmd = () => invoke<void>("open_amd");
 export const exam = () => invoke<Exam | null>("exam");
 export const monster = () => invoke<Monster>("monster");
@@ -126,29 +145,5 @@ export const turnOn = (tunings: string[], games: GameId[]) =>
 export const turnOff = () => invoke<Changed>("turn_off");
 export const openLink = (link: Link) => invoke<void>("open_link", { link });
 export const view = () => invoke<View>("view");
-export const install = (game: GameId, level: Level) => invoke<View>("install", { game, level });
-export const undo = (game: GameId) => invoke<View>("undo", { game });
-export const setGoal = (game: GameId, goal: number) => invoke<View>("set_goal", { game, goal });
-export const skip = (game: GameId) => invoke<View>("skip", { game });
-export const measure = (game: GameId) => invoke<View>("measure", { game });
-export const openUpscaler = () => invoke<void>("open_upscaler");
 export const onProgress = (then: (progress: Progress) => void) =>
   listen<Progress>("download", (event) => then(event.payload));
-
-export const levels: { id: Level; name: string; about: string }[] = [
-  { id: "light", name: "Leve", about: "Perde um pouco de beleza." },
-  { id: "lighter", name: "Mais leve", about: "Tudo no mínimo e imagem menos nítida." },
-  {
-    id: "lightest",
-    name: "O mais leve",
-    about: "Abaixo do mínimo do menu do jogo. Fica feio, mas alivia muito.",
-  },
-  {
-    id: "supernova",
-    name: "Supernova",
-    about: "Corta tudo o que sobrou. A imagem fica bem feia, e é o mais rápido que dá.",
-  },
-];
-/** Os níveis que mudam algo neste jogo. */
-export const levelsOf = (game: Game) => levels.slice(0, levels.findIndex((level) => level.id === game.floor) + 1);
-export const levelName = (id: Level) => levels.find((level) => level.id === id)!.name;

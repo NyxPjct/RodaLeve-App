@@ -111,6 +111,9 @@ pub enum Link {
     NvidiaDriver,
     IntelDriver,
     ScreenSettings,
+    /// A página do microfone virtual.
+    Cable,
+    MicSettings,
 }
 
 impl Link {
@@ -122,6 +125,8 @@ impl Link {
                 "https://www.intel.com/content/www/us/en/download-center/home.html"
             }
             Self::ScreenSettings => "ms-settings:display-advanced",
+            Self::Cable => crate::voice::cable::PAGE,
+            Self::MicSettings => "ms-settings:privacy-microphone",
         }
     }
 }

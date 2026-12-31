@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { levelName, type Game, type Guard, type View } from "./api";
+  import type { Guard, View } from "./api";
 
   let { guard, view, strong }: { guard: Guard; view: View; strong: boolean } = $props();
 
@@ -16,17 +16,6 @@
       names: list.format(view.games.filter((game) => game.pixels === pixels).map((game) => game.name)),
     })),
   );
-  /** Em que ponto está a meta de um jogo já medido. */
-  function progress({ aim: { goal, step, status } }: Game) {
-    if (step?.what === "reached") return `meta de ${goal} quadros por segundo batida.`;
-    if (step?.what === "floor") return `no máximo que o jogo deixa, sem chegar em ${goal} quadros por segundo.`;
-    if (step?.what !== "next") return null;
-    if (status === "waiting") return `o nível ${levelName(step.level)} entra quando você fechar o jogo.`;
-    if (status === "applied") return `entrou o nível ${levelName(step.level)}. Falta medir de novo.`;
-    return null;
-  }
-  let aims = $derived(view.games.flatMap((game) => ({ game, text: progress(game) })).filter((aim) => aim.text));
-  let measured = $derived(view.games.filter((game) => game.gain !== null));
   let { total, shared } = $derived(guard.cores);
   let free = $derived(total - shared);
 
@@ -68,22 +57,6 @@
                 : "Este PC tem duas placas de vídeo. Ligue “Jogos na placa forte” mais abaixo."}
             </li>
           {/if}
-          {#each aims as { game, text } (game.id)}
-            <li>{game.name}: {text}</li>
-          {/each}
-          {#each measured as game (game.id)}
-            <li>
-              Medido no {game.name}: {Math.abs(game.gain ?? 0)}%
-              {(game.gain ?? 0) < 0 ? "menos" : "mais"} quadros por segundo.
-            </li>
-          {:else}
-            {#if !aims.length}
-              <li>
-                O ganho no seu PC ainda não foi medido. Na página do jogo, escolha a meta de quadros por segundo e meça: ela
-                ajusta o jogo até onde ele deixa.
-              </li>
-            {/if}
-          {/each}
         </ul>
       </div>
     </article>

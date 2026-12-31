@@ -1,4 +1,4 @@
-import type { Crash, Event, Exam, Guard, Monster, State, View } from "./api";
+import type { Crash, Event, Exam, Guard, Monster, State, View, Voice } from "./api";
 
 export const states: Record<State, string> = {
   bad: "Arrume primeiro",
@@ -37,11 +37,21 @@ const crash = ({ game, when, cause, minutes, card, free_mb, total_mb }: Crash) =
     .join(", ");
 
 /** O que ajuda a achar a causa de um travamento, sem nome da pessoa nem pasta dela. */
-export function report(version: string, view: View, exam: Exam | null, monster: Monster | null, guard: Guard | null) {
+export function report(
+  version: string,
+  view: View,
+  exam: Exam | null,
+  monster: Monster | null,
+  guard: Guard | null,
+  voice: Voice | null,
+) {
   const { pc } = view;
   const last = guard?.last;
   const tunings = monster?.tunings.filter((t) => t.done && !t.id.startsWith("inicio:")).map((t) => t.name) ?? [];
   const light = view.games.filter((game) => game.level).map((game) => `${game.name} (${game.level})`);
+  const short = view.games
+    .filter((game) => game.found && game.verdict?.reasons.length)
+    .map((game) => `- ${game.name}: ${game.verdict!.reasons.join(" ")}`);
   return [
     `RodaLeve ${version}`,
     pc
@@ -50,6 +60,9 @@ export function report(version: string, view: View, exam: Exam | null, monster: 
     "",
     "Peças:",
     ...(exam?.parts.map((part) => `- ${part.name}: ${states[part.state]}. ${part.found}`) ?? ["- sem exame"]),
+    "",
+    "O que falta para os jogos:",
+    ...(short.length ? short : ["- nada nos que ele conhece"]),
     "",
     "Erros anotados pelo Windows em 7 dias:",
     ...(exam?.events.length
@@ -69,5 +82,7 @@ export function report(version: string, view: View, exam: Exam | null, monster: 
       : "Última partida: nenhuma",
     `Ajustes ligados: ${tunings.join(", ") || "nenhum"}`,
     `Modo leve: ${light.join(", ") || "nenhum jogo"}`,
+    `Modificador de voz: ${voice?.on ? "ligado" : "desligado"}, microfone virtual ${voice?.cable ? "instalado" : "não instalado"}`,
+    ...(voice?.problem ? [`Problema na voz: ${voice.problem}`] : []),
   ].join("\n");
 }

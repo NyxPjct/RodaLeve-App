@@ -1,4 +1,4 @@
-//! O que esperar de cada jogo neste PC. É uma estimativa: a medição mostra a verdade.
+//! O que esperar de cada jogo neste PC, pelas peças. É uma estimativa.
 
 use crate::{
     games::{GameId, Level},
@@ -171,7 +171,9 @@ pub fn judge(game: &GameId, pc: &Pc) -> Verdict {
     let level = match rating {
         Rating::Good => Level::Light,
         Rating::Fair | Rating::Unknown => Level::Lighter,
-        Rating::Poor | Rating::Unlikely => Level::Lightest,
+        Rating::Poor => Level::Lightest,
+        // Só o fundo do poço dá alguma chance.
+        Rating::Unlikely => Level::Supernova.min(game.floor()),
     };
     Verdict {
         rating,

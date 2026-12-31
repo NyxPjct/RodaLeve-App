@@ -414,3 +414,28 @@ fn an_update_does_not_stop_the_guard_from_starting_with_windows() {
     pc.monster.keep_startup().unwrap();
     assert_eq!(pc.windows.get("RodaLeve"), None);
 }
+
+/// O programa mudou de nome e de pasta: a inicialização tem que apontar para o novo, e desligar ainda a tira.
+#[test]
+fn a_new_name_still_starts_with_windows() {
+    let pc = pc();
+    pc.monster.turn_on(&["abrir-sozinho".into()]).unwrap();
+    let old = pc.windows.get("RodaLeve").unwrap();
+    let monster = Monster::new(Box::new(pc.windows.clone()), pc.dir.path().to_owned())
+        .with_program(r"C:\Novo nome\Novo nome.exe".into());
+    monster.keep_startup().unwrap();
+    let new = Value::Text("\"C:\\Novo nome\\Novo nome.exe\" --vigia".into());
+    assert_ne!(old, new);
+    assert_eq!(pc.windows.get("RodaLeve"), Some(new));
+    assert!(monster.turn_off().unwrap().is_empty());
+    assert_eq!(pc.windows.get("RodaLeve"), None);
+
+    // A pessoa trocou por conta própria: a escolha dela fica.
+    monster.turn_on(&["abrir-sozinho".into()]).unwrap();
+    pc.windows.set("RodaLeve", Value::Text("outro.exe".into()));
+    monster.keep_startup().unwrap();
+    assert_eq!(
+        pc.windows.get("RodaLeve"),
+        Some(Value::Text("outro.exe".into()))
+    );
+}

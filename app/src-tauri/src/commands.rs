@@ -1,16 +1,14 @@
 //! O que a tela pode pedir. Quem muda algo devolve a situação completa e atual.
 
 use rodaleve_core::{
-    download::{self, Package},
     engine::{Engine, Exam, View},
     exam::Link,
-    fps,
-    games::{GameId, Level},
+    games::GameId,
     guard::{Care, Guard, GuardView},
     light::LightError,
     monster::MonsterView,
     update::{self, News, Source},
-    upscale,
+    voice::{Kind, Voice, VoiceError, VoiceView, cable},
 };
 use serde::Serialize;
 use std::{
@@ -26,24 +24,21 @@ type Reply<T> = Result<T, String>;
 
 pub struct App {
     engine: Arc<Engine>,
+    voice: Arc<Voice>,
     data: PathBuf,
     /// Uma mudança por vez.
     changing: Mutex<()>,
-    /// Uma medição ou download por vez, sem impedir de desfazer.
+    /// Um download por vez, sem impedir de desfazer.
     tools: Mutex<()>,
     /// Quando a pessoa chamou a janela pela última vez.
     shown: std::sync::Mutex<Instant>,
 }
 
-/// O vigia está ligado, ou um ajuste da Supernova espera um jogo fechar.
-pub fn is_needed(engine: &Engine) -> bool {
-    engine.guard().is_on() || engine.is_waiting()
-}
-
 impl App {
-    pub fn new(engine: Arc<Engine>, data: PathBuf) -> Self {
+    pub fn new(engine: Arc<Engine>, voice: Arc<Voice>, data: PathBuf) -> Self {
         Self {
             engine,
+            voice,
             data,
             changing: Mutex::new(()),
             tools: Mutex::new(()),
@@ -53,7 +48,7 @@ impl App {
 
     /// Ainda há trabalho com a janela fechada?
     pub fn is_needed(&self) -> bool {
-        is_needed(&self.engine)
+        self.engine.guard().is_on() || self.voice.is_on()
     }
 
     /// A pessoa chamou a janela agora.
@@ -61,16 +56,63 @@ impl App {
         *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
     }
 
-    /// A janela está parada há `time`: ninguém a chamou, e ela não espera uma medição, um download
-    /// nem uma mudança. O jogo pode continuar na frente enquanto ela ainda está abrindo.
+    /// A janela está parada há `time`: ninguém a chamou, e ela não espera um download nem uma
+    /// mudança. O jogo pode continuar na frente enquanto ela ainda está abrindo.
     pub fn is_idle(&self, time: Duration) -> bool {
         let shown = *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
         shown.elapsed() >= time && self.tools.try_lock().is_ok() && self.changing.try_lock().is_ok()
     }
 
-    /// Solta tudo o que o vigia segura, e nada mais é segurado.
+    /// Solta tudo o que o vigia segura e devolve o microfone de verdade aos jogos.
     pub fn close(&self) {
         self.engine.guard().close();
+        self.voice.close();
+    }
+
+    /// Muda o modificador de voz e devolve como ele ficou.
+    async fn voice(
+        &self,
+        change: impl FnOnce(&Voice) -> Result<(), VoiceError> + Send + 'static,
+    ) -> Reply<VoiceView> {
+        let voice = Arc::clone(&self.voice);
+        tauri::async_runtime::spawn_blocking(move || {
+            change(&voice).map_err(message)?;
+            Ok(voice.view())
+        })
+        .await
+        .map_err(message)?
+    }
+
+    /// Roda o instalador do microfone virtual e espera ele aparecer, ou sumir.
+    async fn cable(&self, app: &AppHandle, install: bool) -> Reply<VoiceView> {
+        let _tools = self.tools.lock().await;
+        let folder = self.data.join(CABLE);
+        let setup = cable::download(&folder, progress(app))
+            .await
+            .map_err(message)?;
+        let view = self
+            .voice(move |voice| {
+                let done = if install {
+                    voice.before_install()?;
+                    cable::install(&setup).inspect_err(|_| {
+                        let _ = voice.cancel_install();
+                    })
+                } else {
+                    voice.set_on(false)?;
+                    cable::remove(&setup)
+                };
+                done?;
+                for _ in 0..20 {
+                    if voice.find_cable() == install {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                Ok(())
+            })
+            .await;
+        let _ = std::fs::remove_dir_all(folder);
+        view
     }
 
     /// Muda o vigia e devolve como ele ficou.
@@ -95,12 +137,6 @@ impl App {
             .await
             .map_err(message)?
     }
-
-    async fn tool(&self, app: &AppHandle, package: Package, folder: &str) -> Reply<PathBuf> {
-        download::ensure(&package, &self.data.join(folder), progress(app))
-            .await
-            .map_err(message)
-    }
 }
 
 /// Conta para a tela quanto já baixou.
@@ -117,6 +153,8 @@ fn progress(app: &AppHandle) -> impl Fn(u64, Option<u64>) + '_ {
 
 /// Pasta do instalador da versão nova, dentro da pasta do RodaLeve.
 pub const UPDATE: &str = "atualizacao";
+/// Pasta do instalador do microfone virtual.
+const CABLE: &str = "microfone-virtual";
 
 fn message(error: impl std::error::Error) -> String {
     tracing::warn!("{error:?}");
@@ -125,61 +163,7 @@ fn message(error: impl std::error::Error) -> String {
 
 #[tauri::command]
 pub async fn view(state: State<'_, App>) -> Reply<View> {
-    state.run(|engine| engine.view().map_err(message)).await
-}
-
-#[tauri::command]
-pub async fn install(state: State<'_, App>, game: GameId, level: Level) -> Reply<View> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(move |engine| {
-            engine
-                .install(&game, level)
-                .and_then(|()| engine.view())
-                .map_err(message)
-        })
-        .await
-}
-
-#[tauri::command]
-pub async fn undo(state: State<'_, App>, game: GameId) -> Reply<View> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(move |engine| {
-            engine
-                .undo(&game)
-                .and_then(|()| engine.view())
-                .map_err(message)
-        })
-        .await
-}
-
-/// Quantos quadros por segundo a pessoa quer neste jogo.
-#[tauri::command]
-pub async fn set_goal(state: State<'_, App>, game: GameId, goal: u32) -> Reply<View> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(move |engine| {
-            engine
-                .set_goal(&game, goal)
-                .and_then(|()| engine.view())
-                .map_err(message)
-        })
-        .await
-}
-
-/// Deixa o jogo como está, sem o ajuste que esperava ele fechar.
-#[tauri::command]
-pub async fn skip(state: State<'_, App>, game: GameId) -> Reply<View> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(move |engine| {
-            engine
-                .skip(&game)
-                .and_then(|()| engine.view())
-                .map_err(message)
-        })
-        .await
+    state.run(|engine| Ok(engine.view())).await
 }
 
 /// Situação depois de ligar ou desligar o Modo Monstro.
@@ -192,7 +176,7 @@ pub struct Changed {
 
 fn changed(engine: &Engine, problems: Vec<String>) -> Reply<Changed> {
     Ok(Changed {
-        view: engine.view().map_err(message)?,
+        view: engine.view(),
         monster: engine.monster().map_err(message)?,
         problems,
     })
@@ -232,6 +216,8 @@ pub async fn turn_off(state: State<'_, App>) -> Reply<Changed> {
             changed(engine, problems)
         })
         .await
+        // O Modo Monstro tira o programa da inicialização, e a voz ainda precisa dele.
+        .inspect(|_| state.voice.keep_startup())
 }
 
 #[tauri::command]
@@ -269,6 +255,43 @@ pub async fn mark_game(
         .await
 }
 
+#[tauri::command]
+pub async fn voice(state: State<'_, App>) -> Reply<VoiceView> {
+    state.voice(|_| Ok(())).await
+}
+
+#[tauri::command]
+pub async fn set_voice(state: State<'_, App>, on: bool) -> Reply<VoiceView> {
+    state.voice(move |voice| voice.set_on(on)).await
+}
+
+#[tauri::command]
+pub async fn choose_voice(state: State<'_, App>, kind: Kind, tone: i8) -> Reply<VoiceView> {
+    state.voice(move |voice| voice.choose(kind, tone)).await
+}
+
+/// `None`: o microfone que o Windows usa.
+#[tauri::command]
+pub async fn choose_mic(state: State<'_, App>, mic: Option<String>) -> Reply<VoiceView> {
+    state.voice(move |voice| voice.set_mic(mic)).await
+}
+
+#[tauri::command]
+pub async fn hear_voice(state: State<'_, App>, on: bool) -> Reply<VoiceView> {
+    state.voice(move |voice| voice.hear(on)).await
+}
+
+/// Baixa o microfone virtual do site da VB-Audio e abre o instalador dela.
+#[tauri::command]
+pub async fn install_cable(app: AppHandle, state: State<'_, App>) -> Reply<VoiceView> {
+    state.cable(&app, true).await
+}
+
+#[tauri::command]
+pub async fn remove_cable(app: AppHandle, state: State<'_, App>) -> Reply<VoiceView> {
+    state.cable(&app, false).await
+}
+
 /// O programa da AMD, que vem com o driver.
 #[tauri::command]
 pub fn open_amd() -> Reply<()> {
@@ -287,41 +310,6 @@ pub fn open_amd() -> Reply<()> {
 pub fn open_link(link: Link) -> Reply<()> {
     Command::new("explorer.exe")
         .arg(link.address())
-        .spawn()
-        .map(drop)
-        .map_err(message)
-}
-
-#[tauri::command]
-pub async fn measure(app: AppHandle, state: State<'_, App>, game: GameId) -> Reply<View> {
-    let _busy = state.tools.lock().await;
-    let target = state
-        .run(move |engine| engine.to_measure(&game).map_err(message))
-        .await?;
-    let presentmon = state.tool(&app, Package::presentmon(), "medidor").await?;
-    let csv = state.data.join("medicao.csv");
-    state
-        .run(move |engine| {
-            let fps = fps::measure(&presentmon, &target.programs, &csv).map_err(message)?;
-            engine
-                .record(&target, fps)
-                .and_then(|()| engine.view())
-                .map_err(message)
-        })
-        .await
-}
-
-#[tauri::command]
-pub async fn open_upscaler(app: AppHandle, state: State<'_, App>) -> Reply<()> {
-    let _busy = state.tools.lock().await;
-    let magpie = state.tool(&app, Package::magpie(), "ampliador").await?;
-    let folder = magpie
-        .parent()
-        .ok_or("pasta do ampliador inválida")?
-        .to_owned();
-    upscale::prepare(&folder).map_err(message)?;
-    Command::new(&magpie)
-        .current_dir(folder)
         .spawn()
         .map(drop)
         .map_err(message)

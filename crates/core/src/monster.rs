@@ -5,7 +5,10 @@ use crate::{
     system::{RUN, Slot, System, Value},
 };
 use serde::{Deserialize, Serialize};
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// Do mesmo jeito que o Gerenciador de Tarefas marca um programa pausado. Os 8 bytes finais são a
@@ -14,6 +17,8 @@ const PAUSED: [u8; 12] = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// O nome do RodaLeve na lista do que abre com o Windows. O desinstalador apaga este mesmo nome.
 const SELF: &str = "RodaLeve";
+/// O nome do programa, que o modificador de voz usa na mesma lista.
+pub(crate) const OWN_NAME: &str = "Smoth RunVoice";
 /// Abre só o vigia, sem janela.
 pub const HIDDEN: &str = "--vigia";
 const STARTUP: &str = "abrir-sozinho";
@@ -148,11 +153,16 @@ fn retired(change: &Change) -> bool {
 }
 
 /// Onde o Windows guarda que o RodaLeve abre com ele.
-fn startup() -> Slot {
+pub(crate) fn startup() -> Slot {
     Slot::User {
         key: RUN.to_owned(),
         name: SELF.to_owned(),
     }
+}
+
+/// O que o Windows roda para abrir só o vigia.
+pub(crate) fn start_command(program: &Path) -> Value {
+    Value::Text(format!("\"{}\" {HIDDEN}", program.display()))
 }
 
 impl Monster {
@@ -240,17 +250,14 @@ impl Monster {
                 STARTUP,
                 "Vigia abre com o Windows",
                 "Fica só perto do relógio, sem abrir janela.",
-                vec![(
-                    startup(),
-                    Value::Text(format!("\"{}\" {HIDDEN}", program.display())),
-                )],
+                vec![(startup(), start_command(program))],
             ));
         }
         let mut programs = self.system.startup().unwrap_or_else(|error| {
             tracing::warn!("inicialização não lida: {error}");
             Vec::new()
         });
-        programs.retain(|name| name != SELF);
+        programs.retain(|name| ![SELF, OWN_NAME].contains(&name.as_str()));
         plans.extend(programs.into_iter().map(|name| {
             let plain = name.to_lowercase().replace(' ', "");
             Plan {
@@ -377,14 +384,25 @@ impl Monster {
         Ok(true)
     }
 
-    /// O desinstalador de uma versão antiga, usado para atualizar, tira o vigia da inicialização.
+    /// Uma atualização pode tirar o vigia da inicialização ou mudar o programa de lugar. A escolha da
+    /// pessoa fica.
     pub fn keep_startup(&self) -> Result<()> {
         let slot = startup();
-        let asked = self.record()?.iter().any(|change| change.slot == slot);
-        if asked && self.system.read(&slot)?.is_none() {
-            self.turn_on(&[STARTUP.to_owned()])?;
+        let mut record = self.record()?;
+        let (Some(change), Some(program)) = (
+            record.iter_mut().find(|change| change.slot == slot),
+            &self.program,
+        ) else {
+            return Ok(());
+        };
+        let wanted = start_command(program);
+        let now = self.system.read(&slot)?;
+        if now.as_ref() == Some(&wanted) || now.is_some_and(|now| now != change.new) {
+            return Ok(());
         }
-        Ok(())
+        change.new = wanted.clone();
+        self.save(&record)?;
+        Ok(self.system.write(&slot, Some(&wanted))?)
     }
 
     /// Desfaz o que uma versão antiga ligou e esta não liga mais. O resto continua ligado.
