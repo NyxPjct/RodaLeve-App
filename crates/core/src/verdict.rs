@@ -42,8 +42,8 @@ fn needs(game: &GameId) -> Option<Needs> {
             ram: (8, 16),
             vram: (1, 2),
         },
-        // Requisitos oficiais do Hogwarts Legacy.
-        GameId::Hogwarts => Needs {
+        // Requisitos oficiais do Hogwarts Legacy, que o ArcaneMP abre.
+        GameId::Hogwarts | GameId::ArcaneMp => Needs {
             ram: (16, 16),
             vram: (4, 8),
         },
@@ -103,7 +103,16 @@ pub fn judge(game: &GameId, pc: &Pc) -> Verdict {
         ));
     }
 
-    let slow = if *game == GameId::Hogwarts {
+    // Uma medição publicada do ArcaneMP 1.15.1 achou de 16,6 a 21 GB, conforme a multidão.
+    if *game == GameId::ArcaneMp && pc.ram_gb() < 24 {
+        reasons.push(format!(
+            "Com muita gente por perto, o ArcaneMP pode passar de 16 GB. Com {} GB, ele pode travar ou fechar por falta de memória.",
+            pc.ram_gb()
+        ));
+    }
+
+    let heavy = matches!(game, GameId::Hogwarts | GameId::ArcaneMp);
+    let slow = if heavy {
         Rating::Unlikely
     } else {
         Rating::Poor
@@ -142,7 +151,7 @@ pub fn judge(game: &GameId, pc: &Pc) -> Verdict {
                     to_gb(gpu.vram_mb)
                 ));
                 rating
-            } else if *game == GameId::Hogwarts && !gpu.is_fast() {
+            } else if heavy && !gpu.is_fast() {
                 reasons.push(format!(
                     "{} fica abaixo da recomendada para este jogo.",
                     gpu.name

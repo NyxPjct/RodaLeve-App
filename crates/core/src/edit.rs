@@ -16,6 +16,47 @@ pub enum Encoding {
 pub struct Text {
     pub text: String,
     pub encoding: Encoding,
+    around: Around,
+}
+
+/// O que há no arquivo além do texto.
+#[derive(Debug, Clone)]
+enum Around {
+    Nothing,
+    /// Arquivo salvo da Unreal, com os ajustes em um item dele.
+    Save {
+        before: Vec<u8>,
+        after: Vec<u8>,
+    },
+    /// Arquivo salvo que não é como se espera. Volta igual, aconteça o que acontecer com o texto.
+    Strange(Vec<u8>),
+}
+
+/// O item do arquivo salvo que guarda os ajustes, como lista de letras.
+const SETTINGS: &[u8] = b"\x0d\0\0\0SettingsData\0\x0e\0\0\0ArrayProperty\0";
+const LETTERS: &[u8] = b"\x0d\0\0\0ByteProperty\0\0";
+const END: &[u8] = b"\x05\0\0\0None\0";
+
+/// O que vem antes, o texto e o que vem depois. Só se cada parte estiver no lugar esperado, porque é um
+/// arquivo salvo da pessoa.
+fn open_save(bytes: &[u8]) -> Option<[&[u8]; 3]> {
+    let mut found = bytes
+        .windows(SETTINGS.len())
+        .enumerate()
+        .filter(|(_, part)| *part == SETTINGS)
+        .map(|(at, _)| at + SETTINGS.len());
+    let start = found.next()?;
+    if !bytes.starts_with(b"GVAS") || found.next().is_some() {
+        return None;
+    }
+    let (size, rest) = bytes[start..].split_first_chunk()?;
+    let (count, rest) = rest.strip_prefix(LETTERS)?.split_first_chunk()?;
+    let count = usize::try_from(i32::from_le_bytes(*count)).ok()?;
+    let (text, after) = rest.split_at_checked(count)?;
+    // Depois do fim só pode haver zeros: outra coisa ali também guardaria um tamanho.
+    let last = after.strip_prefix(END)?.iter().all(|byte| *byte == 0);
+    let fits = usize::try_from(i64::from_le_bytes(*size)).ok()? == count + size_of::<i32>();
+    (last && fits).then_some([&bytes[..start], text, after])
 }
 
 impl Text {
@@ -23,7 +64,34 @@ impl Text {
         Ok(Self::from_bytes(&fs::read(path)?))
     }
 
+    /// O arquivo da segunda cópia dos ajustes de um jogo.
+    pub(crate) fn from_save(bytes: &[u8]) -> Self {
+        match open_save(bytes) {
+            Some([before, text, after]) => Self {
+                around: Around::Save {
+                    before: before.to_vec(),
+                    after: after.to_vec(),
+                },
+                ..Self::plain(text)
+            },
+            None => Self {
+                around: Around::Strange(bytes.to_vec()),
+                ..Self::plain(b"")
+            },
+        }
+    }
+
     pub fn from_bytes(bytes: &[u8]) -> Self {
+        // Um `.ini` ou `.xml` nunca começa assim.
+        if bytes.starts_with(b"GVAS") {
+            Self::from_save(bytes)
+        } else {
+            Self::plain(bytes)
+        }
+    }
+
+    fn plain(bytes: &[u8]) -> Self {
+        let around = Around::Nothing;
         if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
             let units: Vec<u16> = rest
                 .as_chunks::<2>()
@@ -34,6 +102,7 @@ impl Text {
             return Self {
                 text: String::from_utf16_lossy(&units),
                 encoding: Encoding::Utf16Le,
+                around,
             };
         }
         let (rest, encoding) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
@@ -44,15 +113,43 @@ impl Text {
             Ok(text) => Self {
                 text: text.to_owned(),
                 encoding,
+                around,
             },
             Err(_) => Self {
                 text: bytes.iter().map(|&b| char::from(b)).collect(),
                 encoding: Encoding::Latin1,
+                around,
             },
         }
     }
 
+    /// Tem mais que texto, então nunca é apagado por ficar sem ele.
+    pub(crate) fn is_save(&self) -> bool {
+        !matches!(self.around, Around::Nothing)
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
+        let text = self.text_bytes();
+        match &self.around {
+            Around::Nothing => text,
+            Around::Strange(bytes) => bytes.clone(),
+            Around::Save { before, after } => {
+                let count = text.len() as i32;
+                let size = i64::from(count) + size_of::<i32>() as i64;
+                [
+                    before,
+                    &size.to_le_bytes()[..],
+                    LETTERS,
+                    &count.to_le_bytes(),
+                    &text,
+                    after,
+                ]
+                .concat()
+            }
+        }
+    }
+
+    fn text_bytes(&self) -> Vec<u8> {
         match self.encoding {
             Encoding::Utf8 => self.text.clone().into_bytes(),
             Encoding::Utf8Bom => [&[0xEF, 0xBB, 0xBF], self.text.as_bytes()].concat(),

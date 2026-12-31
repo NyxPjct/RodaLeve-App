@@ -658,3 +658,41 @@ fn releases_what_an_older_version_was_holding() {
     Guard::new(Box::new(home.windows.clone()), home.dir.path().to_owned());
     assert!(home.pressed().is_empty());
 }
+
+const ARCANEMP: &str = r"C:\Users\eu\AppData\Local\ForgeLauncher\hogwartsmp\1.20.1";
+
+/// O ArcaneMP carrega o Hogwarts Legacy dentro do próprio iniciador, então é ele que é o jogo.
+fn with_arcanemp(home: &Home) {
+    home.set(|state| {
+        state.programs.retain(|p| p.id < 50);
+        state.programs.extend([
+            program(
+                70,
+                1,
+                r"C:\Users\eu\AppData\Local\ForgeLauncher\ForgeLauncher.exe",
+            ),
+            program(GAME, 70, &format!(r"{ARCANEMP}\ArcaneMPLauncher.exe")),
+            program(101, GAME, &format!(r"{ARCANEMP}\cef_subprocess.exe")),
+        ]);
+    });
+}
+
+#[test]
+fn arcanemp_is_a_game_even_being_called_a_launcher() {
+    let home = home();
+    with_arcanemp(&home);
+    home.front(GAME);
+    home.ticks(1);
+    assert_eq!(home.playing().unwrap().name, "ArcaneMP");
+    assert_eq!(home.pressed(), HOLDING);
+}
+
+/// O iniciador de um jogo comum continua não sendo jogo.
+#[test]
+fn other_launchers_are_still_not_games() {
+    let home = home();
+    with_arcanemp(&home);
+    home.front(70);
+    home.ticks(10);
+    assert!(home.playing().is_none());
+}

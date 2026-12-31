@@ -2,10 +2,13 @@
 
 use crate::{
     aim::Tune,
-    edit::{self, Format},
+    edit::{self, Format, Text},
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
@@ -13,6 +16,8 @@ pub enum GameId {
     GtaV,
     FiveM,
     Hogwarts,
+    /// O Hogwarts Legacy em servidores. É o mesmo jogo, com ajustes só dele.
+    ArcaneMp,
     /// Outro jogo feito na Unreal, pelo nome da pasta dele em `AppData\Local`.
     Unreal(String),
 }
@@ -25,6 +30,7 @@ impl From<GameId> for String {
             GameId::GtaV => "gta-v".into(),
             GameId::FiveM => "fivem".into(),
             GameId::Hogwarts => "hogwarts".into(),
+            GameId::ArcaneMp => "arcanemp".into(),
             GameId::Unreal(folder) => format!("{UNREAL}{folder}"),
         }
     }
@@ -38,6 +44,7 @@ impl TryFrom<String> for GameId {
             "gta-v" => return Ok(Self::GtaV),
             "fivem" => return Ok(Self::FiveM),
             "hogwarts" => return Ok(Self::Hogwarts),
+            "arcanemp" => return Ok(Self::ArcaneMp),
             _ => {}
         }
         match text.strip_prefix(UNREAL) {
@@ -86,6 +93,20 @@ fn unreal_settings(folders: &Folders, name: &str) -> PathBuf {
         )
 }
 
+/// Onde o Hogwarts Legacy guarda, além do `.ini`, outra cópia dos ajustes: uma por conta, e vale a da
+/// que jogou por último.
+fn saved_options(saved: &Path) -> PathBuf {
+    const NAME: &str = "SavedUserOptions.sav";
+    let accounts = saved.join("SaveGames");
+    let changed = |path: PathBuf| Some((fs::metadata(&path).ok()?.modified().ok()?, path));
+    fs::read_dir(&accounts)
+        .into_iter()
+        .flatten()
+        .filter_map(|account| changed(account.ok()?.path().join(NAME)))
+        .max()
+        .map_or_else(|| accounts.join(NAME), |(_, path)| path)
+}
+
 /// Jogos da Unreal já abertos neste PC, em ordem de nome.
 pub fn discover(folders: &Folders) -> Vec<GameId> {
     let Ok(entries) = fs::read_dir(&folders.local) else {
@@ -100,7 +121,7 @@ pub fn discover(folders: &Folders) -> Vec<GameId> {
         })
         .filter(|name| {
             fs::read(unreal_settings(folders, name)).is_ok_and(|bytes| {
-                let text = edit::Text::from_bytes(&bytes).text;
+                let text = Text::from_bytes(&bytes).text;
                 text.contains("[ScalabilityGroups]") && text.contains("sg.")
             })
         })
@@ -135,12 +156,32 @@ pub struct Folders {
     pub local: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// O jogo cria este arquivo. Sem ele, o jogo nunca foi aberto.
+    Main,
+    /// Outra cópia dos ajustes de [`Self::Main`], que o jogo também lê. Pode não existir.
+    Copy,
+    /// O jogo aceita este arquivo, mas não cria. O modo leve cria o arquivo e os itens dele.
+    Extra,
+}
+
 /// Um arquivo de configuração do jogo.
 pub struct SettingsFile {
     pub path: PathBuf,
     pub format: Format,
-    /// O jogo cria este arquivo. Sem ele, o jogo nunca foi aberto.
-    pub required: bool,
+    pub kind: Kind,
+}
+
+impl SettingsFile {
+    /// Lê o conteúdo deste arquivo. `None`: ele não existe.
+    pub(crate) fn text(&self, bytes: Option<&[u8]>) -> Text {
+        let bytes = bytes.unwrap_or_default();
+        match self.kind {
+            Kind::Copy => Text::from_save(bytes),
+            Kind::Main | Kind::Extra => Text::from_bytes(bytes),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +202,7 @@ pub(crate) enum Rule {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Tweak {
-    /// Posição do arquivo em [`GameId::files`].
+    /// Posição do arquivo em [`GameId::files`]. O que vai no primeiro vai também nas cópias dele.
     pub file: usize,
     pub section: String,
     pub key: &'static str,
@@ -231,7 +272,7 @@ impl Tweak {
 
 impl GameId {
     /// Os que têm ajustes feitos sob medida.
-    pub const KNOWN: [Self; 3] = [Self::FiveM, Self::GtaV, Self::Hogwarts];
+    pub const KNOWN: [Self; 4] = [Self::FiveM, Self::GtaV, Self::ArcaneMp, Self::Hogwarts];
 
     /// Nome usado nos arquivos do RodaLeve.
     pub fn key(&self) -> String {
@@ -243,6 +284,7 @@ impl GameId {
             Self::GtaV => "GTA V",
             Self::FiveM => "FiveM",
             Self::Hogwarts => "Hogwarts Legacy",
+            Self::ArcaneMp => "ArcaneMP",
             Self::Unreal(folder) => UNREAL_NAMES
                 .iter()
                 .find(|(known, _)| known == folder)
@@ -256,7 +298,7 @@ impl GameId {
         match self {
             // "O mais leve" já zera tudo e desenha metade da largura e da altura, o mínimo do jogo.
             Self::GtaV | Self::FiveM => Level::Lightest,
-            Self::Hogwarts | Self::Unreal(_) => Level::Supernova,
+            Self::Hogwarts | Self::ArcaneMp | Self::Unreal(_) => Level::Supernova,
         }
     }
 
@@ -271,6 +313,8 @@ impl GameId {
                 "FiveM_GTAProcess.exe",
             ],
             Self::Hogwarts => &["HogwartsLegacy.exe"],
+            // Ele carrega o jogo dentro de si, e nenhum HogwartsLegacy.exe chega a abrir.
+            Self::ArcaneMp => &["ArcaneMPLauncher.exe"],
             // O nome que a Unreal dá ao programa final.
             Self::Unreal(folder) => {
                 return vec![format!("{folder}.exe"), format!("{folder}*Shipping.exe")];
@@ -293,28 +337,40 @@ impl GameId {
             vec![SettingsFile {
                 path,
                 format: Format::Gta,
-                required: true,
+                kind: Kind::Main,
             }]
+        };
+        // O jogo, a cópia dos ajustes quando ele usa, e o motor do jogo.
+        let phoenix = |saved: PathBuf, copy: Option<PathBuf>| {
+            let config = saved.join("Config/WindowsNoEditor");
+            [
+                (Some(config.join("GameUserSettings.ini")), Kind::Main),
+                (Some(config.join("Engine.ini")), Kind::Extra),
+                (copy, Kind::Copy),
+            ]
+            .into_iter()
+            .filter_map(|(path, kind)| {
+                Some(SettingsFile {
+                    path: path?,
+                    format: Format::Ini,
+                    kind,
+                })
+            })
+            .collect()
         };
         match self {
             Self::GtaV => gta(folders.documents.join("Rockstar Games/GTA V/settings.xml")),
             Self::FiveM => gta(folders.roaming.join("CitizenFX/gta5_settings.xml")),
-            Self::Hogwarts => {
-                let folder = folders
-                    .local
-                    .join("Hogwarts Legacy/Saved/Config/WindowsNoEditor");
-                [("GameUserSettings.ini", true), ("Engine.ini", false)]
-                    .map(|(name, required)| SettingsFile {
-                        path: folder.join(name),
-                        format: Format::Ini,
-                        required,
-                    })
-                    .into()
+            Self::Hogwarts => phoenix(folders.local.join("Hogwarts Legacy/Saved"), None),
+            Self::ArcaneMp => {
+                let saved = folders.local.join("Hogwarts Legacy/ArcaneMP/Saved");
+                let copy = saved_options(&saved);
+                phoenix(saved, Some(copy))
             }
             Self::Unreal(name) => vec![SettingsFile {
                 path: unreal_settings(folders, name),
                 format: Format::Ini,
-                required: true,
+                kind: Kind::Main,
             }],
         }
     }
@@ -325,6 +381,19 @@ impl GameId {
         let mut tweaks = match self {
             Self::GtaV | Self::FiveM => gta_tweaks(level, texts[0]),
             Self::Hogwarts => hogwarts_tweaks(level, vram_gb, texts[0]),
+            Self::ArcaneMp => {
+                let mut tweaks = hogwarts_tweaks(level, vram_gb, texts[0]);
+                tweaks.retain(|tweak| tweak.key != PEOPLE);
+                // Em servidor cheio quem segura é o processador, montando cada pessoa por perto.
+                tweaks.push(Tweak {
+                    file: ENGINE,
+                    section: "SystemSettings".to_owned(),
+                    key: PEOPLE,
+                    value: pick(level, ["1", "2", "2"]),
+                    rule: Rule::AtLeast,
+                });
+                tweaks
+            }
             Self::Unreal(_) => unreal_tweaks(level, vram_gb),
         };
         if let Some(cap) = tune.cap {
@@ -343,7 +412,9 @@ impl GameId {
     pub(crate) fn cap_sections<'a>(&self, texts: &[&'a str]) -> impl Iterator<Item = &'a str> {
         let text = match self {
             Self::GtaV | Self::FiveM => "",
-            Self::Hogwarts | Self::Unreal(_) => texts.first().copied().unwrap_or_default(),
+            Self::Hogwarts | Self::ArcaneMp | Self::Unreal(_) => {
+                texts.first().copied().unwrap_or_default()
+            }
         };
         sections_with(text, CAP)
     }
@@ -377,7 +448,9 @@ impl GameId {
             Self::GtaV | Self::FiveM => {
                 gta_scale(&edit::get(text, Format::Gta, "graphics", "SamplingMode")?)
             }
-            Self::Hogwarts => upscale(&edit::get(text, Format::Ini, PHOENIX, "UpscaleMode")?),
+            Self::Hogwarts | Self::ArcaneMp => {
+                upscale(&edit::get(text, Format::Ini, PHOENIX, "UpscaleMode")?)
+            }
             Self::Unreal(_) => {
                 let percent = edit::get(
                     text,
@@ -477,10 +550,13 @@ fn gta_tweaks(level: Level, text: &str) -> Vec<Tweak> {
 }
 
 const PHOENIX: &str = "/Script/Phoenix.PhoenixGameSettings";
+/// Os arquivos do Hogwarts Legacy, na ordem de [`GameId::files`].
+const USER: usize = 0;
+const ENGINE: usize = 1;
+/// Desenha pessoas e bichos na versão mais simples deles.
+const PEOPLE: &str = "r.SkeletalMeshLODBias";
 
 fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak> {
-    const USER: usize = 0;
-    const ENGINE: usize = 1;
     let tweak = |file, section: &str, key, value: String, rule| Tweak {
         file,
         section: section.to_owned(),
@@ -589,10 +665,7 @@ fn hogwarts_tweaks(level: Level, vram_gb: Option<u32>, text: &str) -> Vec<Tweak>
     }
     if level == Level::Supernova {
         // Troca os objetos pela versão simples deles mais perto da câmera.
-        for (key, value) in [
-            ("r.StaticMeshLODDistanceScale", "3"),
-            ("r.SkeletalMeshLODBias", "1"),
-        ] {
+        for (key, value) in [("r.StaticMeshLODDistanceScale", "3"), (PEOPLE, "1")] {
             let value = value.to_owned();
             tweaks.push(tweak(ENGINE, "SystemSettings", key, value, Rule::AtLeast));
         }

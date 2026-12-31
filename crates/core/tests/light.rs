@@ -614,3 +614,204 @@ fn supernova_keeps_what_was_already_simpler() {
     assert_eq!(value("r.StaticMeshLODDistanceScale"), "5");
     assert_eq!(value("r.SkeletalMeshLODBias"), "1");
 }
+
+fn arcanemp() -> GameId {
+    "arcanemp".to_owned().try_into().expect("o ArcaneMP")
+}
+
+const PHOENIX: &str = "/Script/Phoenix.PhoenixGameSettings";
+
+impl Pc {
+    /// O ArcaneMP abre o Hogwarts Legacy com uma pasta só dele.
+    fn arcanemp(&self) -> (PathBuf, PathBuf) {
+        let folder = "Local/Hogwarts Legacy/ArcaneMP/Saved/Config/WindowsNoEditor";
+        (
+            self.put(&format!("{folder}/GameUserSettings.ini"), HOGWARTS),
+            self.dir.path().join(folder).join("Engine.ini"),
+        )
+    }
+    fn saved_options(&self, account: &str, content: &[u8]) -> PathBuf {
+        let folder = "Local/Hogwarts Legacy/ArcaneMP/Saved/SaveGames";
+        self.put(&format!("{folder}/{account}/SavedUserOptions.sav"), content)
+    }
+}
+
+fn name(text: &str) -> Vec<u8> {
+    let mut bytes = (text.len() as u32 + 1).to_le_bytes().to_vec();
+    bytes.extend(text.as_bytes());
+    bytes.push(0);
+    bytes
+}
+
+/// Um arquivo salvo da Unreal: um item qualquer, os ajustes como texto e o fim.
+fn sav(settings: &[u8]) -> Vec<u8> {
+    [
+        b"GVAS\x02\0\0\0".to_vec(),
+        name("SavedUserOptions"),
+        name("Version"),
+        name("IntProperty"),
+        4_u64.to_le_bytes().to_vec(),
+        vec![0, 7, 0, 0, 0],
+        name("SettingsData"),
+        name("ArrayProperty"),
+        (settings.len() as u64 + 4).to_le_bytes().to_vec(),
+        name("ByteProperty"),
+        vec![0],
+        (settings.len() as u32).to_le_bytes().to_vec(),
+        settings.to_vec(),
+        name("None"),
+        vec![0; 4],
+    ]
+    .concat()
+}
+
+/// Até a 0.5.2 o modo leve mudava só a pasta do jogo normal, que o ArcaneMP nem abre.
+#[test]
+fn light_mode_reaches_the_folder_arcanemp_really_uses() {
+    let pc = pc();
+    let (normal, _) = pc.hogwarts();
+    let (user, engine) = pc.arcanemp();
+    pc.light
+        .apply(&arcanemp(), Level::Lightest, Some(8))
+        .unwrap();
+    assert_eq!(
+        fs::read(&normal).unwrap(),
+        HOGWARTS,
+        "o jogo normal não muda"
+    );
+    assert_eq!(
+        ini(&user, PHOENIX, "UpscaleMode").unwrap(),
+        "AMD_FSR2_Performance"
+    );
+    // Todas as formas de gerar quadros derrubam o ArcaneMP.
+    assert_eq!(
+        ini(&user, PHOENIX, "NvidiaFrameGeneration").unwrap(),
+        "False"
+    );
+    assert_eq!(
+        ini(&engine, "SystemSettings", "r.VolumetricFog").unwrap(),
+        "0"
+    );
+    assert!(pc.light.holds(&arcanemp()).unwrap());
+
+    pc.light.undo(&arcanemp()).unwrap();
+    assert_eq!(fs::read(&user).unwrap(), HOGWARTS);
+    assert!(!engine.exists());
+}
+
+/// Com muita gente perto quem segura é o processador, e o que pesa são os personagens.
+#[test]
+fn arcanemp_draws_simpler_people() {
+    let pc = pc();
+    let (_, engine) = pc.arcanemp();
+    for (level, bias) in [
+        (Level::Light, "1"),
+        (Level::Lighter, "2"),
+        (Level::Lightest, "2"),
+        (Level::Supernova, "2"),
+    ] {
+        pc.light.apply(&arcanemp(), level, None).unwrap();
+        let value = ini(&engine, "SystemSettings", "r.SkeletalMeshLODBias");
+        assert_eq!(value.unwrap(), bias, "{level:?}");
+    }
+}
+
+/// O jogo guarda os ajustes em dois lugares, e o arquivo salvo vale mais que o `.ini`.
+#[test]
+fn the_second_copy_of_the_settings_changes_too() {
+    let pc = pc();
+    pc.arcanemp();
+    let file = pc.saved_options("76561190000000000", &sav(HOGWARTS));
+    pc.light.apply(&arcanemp(), Level::Lighter, None).unwrap();
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+
+    let mut expected = String::from_utf8(HOGWARTS.to_vec()).unwrap();
+    for (section, key, value) in [
+        (PHOENIX, "UpscaleMode", "AMD_FSR2_Performance"),
+        ("ScalabilityGroups", "sg.ShadowQuality", "0"),
+    ] {
+        assert_eq!(ini(&file, section, key).unwrap(), value);
+        assert!(edit::set(&mut expected, Format::Ini, section, key, value));
+    }
+    // Os dois tamanhos que o arquivo guarda têm de bater com o texto novo.
+    let now = fs::read(&file).unwrap();
+    let text = Text::from_bytes(&now).text;
+    assert_eq!(now, sav(text.as_bytes()));
+    assert!(pc.light.holds(&arcanemp()).unwrap());
+
+    pc.light.undo(&arcanemp()).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), sav(HOGWARTS));
+}
+
+#[test]
+fn undo_keeps_what_the_game_saved_in_the_second_copy() {
+    let pc = pc();
+    pc.arcanemp();
+    let file = pc.saved_options("1", &sav(HOGWARTS));
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    let quieter = |bytes: &[u8]| {
+        Text::from_bytes(bytes)
+            .text
+            .replace("MasterVolume=0.8", "MasterVolume=0.25")
+    };
+    let now = fs::read(&file).unwrap();
+    fs::write(&file, sav(quieter(&now).as_bytes())).unwrap();
+    pc.light.undo(&arcanemp()).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), sav(quieter(HOGWARTS).as_bytes()));
+}
+
+/// É um arquivo salvo da pessoa: se algo nele não for como se espera, nem um byte muda.
+#[test]
+fn a_second_copy_that_is_not_understood_is_left_alone() {
+    let good = sav(HOGWARTS);
+    let at = |text: &str| good.windows(text.len()).position(|w| w == text.as_bytes());
+    let count = at("ByteProperty").unwrap() + "ByteProperty\0\0".len();
+    let mut wrong_count = good.clone();
+    wrong_count[count] ^= 1;
+    let twice = [good.clone(), good.clone()].concat();
+    let followed = [good.clone(), name("Outro")].concat();
+    let not_a_save = good[1..].to_vec();
+    let cut = good[..good.len() - 200].to_vec();
+    for strange in [wrong_count, twice, followed, not_a_save, cut, Vec::new()] {
+        let pc = pc();
+        let (user, _) = pc.arcanemp();
+        let file = pc.saved_options("1", &strange);
+        pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), strange);
+        assert_ne!(fs::read(&user).unwrap(), HOGWARTS, "o resto muda");
+        assert!(pc.light.holds(&arcanemp()).unwrap());
+        pc.light.undo(&arcanemp()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), strange);
+        assert_eq!(fs::read(&user).unwrap(), HOGWARTS);
+    }
+}
+
+/// O jogo só cria a segunda cópia depois. Desfazer não pode apagar um arquivo que é dele.
+#[test]
+fn a_second_copy_that_appeared_later_is_never_deleted() {
+    for content in [sav(HOGWARTS), sav(b""), b"outra coisa".to_vec(), Vec::new()] {
+        let pc = pc();
+        pc.arcanemp();
+        pc.light.apply(&arcanemp(), Level::Light, None).unwrap();
+        let file = pc.saved_options("1", &content);
+        pc.light.undo(&arcanemp()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), content);
+    }
+}
+
+/// Só o `.ini` já estava leve: a outra cópia ainda precisa mudar, porque é ela que vale.
+#[test]
+fn a_heavy_second_copy_is_enough_to_change() {
+    let pc = pc();
+    let (user, _) = pc.arcanemp();
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    let light = fs::read(&user).unwrap();
+    pc.light.undo(&arcanemp()).unwrap();
+    fs::write(&user, &light).unwrap();
+    let file = pc.saved_options("1", &sav(HOGWARTS));
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    assert_eq!(
+        ini(&file, "ScalabilityGroups", "sg.ShadowQuality").unwrap(),
+        "0"
+    );
+}

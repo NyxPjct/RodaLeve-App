@@ -82,6 +82,7 @@ fn shows_the_pc_and_every_game() {
         [
             (GameId::FiveM, true),
             (GameId::GtaV, false),
+            (GameId::ArcaneMp, false),
             (GameId::Hogwarts, false)
         ]
     );
@@ -208,7 +209,7 @@ fn a_broken_record_only_blocks_its_own_game() {
     fs::create_dir_all(home.dir.path().join("dados")).unwrap();
     fs::write(home.dir.path().join("dados/modo-leve-fivem.json"), "{").unwrap();
     let view = home.engine.view().unwrap();
-    assert_eq!(view.games.len(), 3);
+    assert_eq!(view.games.len(), GameId::KNOWN.len());
     assert!(
         view.games[0]
             .problem
@@ -804,4 +805,37 @@ fn a_measure_from_another_level_does_not_count() {
     home.engine.set_goal(&id, 90).unwrap();
     assert_eq!(game(&home, &id).aim.step, None);
     assert!(!home.engine.is_waiting());
+}
+
+/// O ArcaneMP roda dentro do iniciador dele, e é ele que lê e regrava os ajustes.
+#[test]
+fn arcanemp_gets_light_mode_by_itself_once_closed() {
+    let home = home();
+    let folder = home
+        .dir
+        .path()
+        .join("Local/Hogwarts Legacy/ArcaneMP/Saved/Config/WindowsNoEditor");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("GameUserSettings.ini");
+    fs::write(&file, HOGWARTS).unwrap();
+    let ids = ["vigia".to_owned(), "leve-sozinho".to_owned()];
+    home.engine.turn_on(&ids, &[GameId::ArcaneMp]).unwrap();
+    home.engine.undo(&GameId::ArcaneMp).unwrap();
+    home.engine
+        .guard()
+        .remember_light(&GameId::ArcaneMp, true)
+        .unwrap();
+
+    home.open.lock().unwrap().push("ArcaneMPLauncher.exe");
+    assert!(game(&home, &GameId::ArcaneMp).open);
+    home.engine.keep_light();
+    assert_eq!(fs::read_to_string(&file).unwrap(), HOGWARTS);
+    let target = home.engine.to_measure(&GameId::ArcaneMp).unwrap();
+    assert_eq!(target.programs, ["ArcaneMPLauncher.exe"]);
+
+    home.close_games();
+    assert!(home.engine.keep_light());
+    let arcanemp = game(&home, &GameId::ArcaneMp);
+    assert!(arcanemp.level.is_some() && arcanemp.holds);
+    assert_ne!(fs::read_to_string(&file).unwrap(), HOGWARTS);
 }

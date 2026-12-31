@@ -216,3 +216,18 @@ fn knows_the_basic_cards_of_old_laptops() {
         assert!(!card(name).is_weak(), "{name}");
     }
 }
+
+/// Em uma medição publicada, com muita gente perto, ele passou de 16 GB sozinho.
+#[test]
+fn arcanemp_warns_when_memory_may_run_out() {
+    let warned = |game: &GameId, ram_mb| {
+        judge(game, &pc(ram_mb, "Radeon RX 580 Series", 8_100))
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("falta de memória"))
+    };
+    assert!(warned(&GameId::ArcaneMp, 8_080));
+    assert!(warned(&GameId::ArcaneMp, 16_300));
+    assert!(!warned(&GameId::ArcaneMp, 32_600));
+    assert!(!warned(&GameId::Hogwarts, 16_300));
+}

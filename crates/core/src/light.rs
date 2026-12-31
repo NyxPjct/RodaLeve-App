@@ -3,7 +3,7 @@
 use crate::{
     aim::Tune,
     edit::{self, Format, Text},
-    games::{Folders, GameId, Level, RETIRED, SettingsFile},
+    games::{Folders, GameId, Kind, Level, RETIRED, SettingsFile},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -168,15 +168,21 @@ impl FileRecord {
     }
 
     /// Como o arquivo fica sem o modo leve, partindo do que está no disco.
-    fn reverted(&self, now: Option<&[u8]>, format: Format) -> Option<Vec<u8>> {
+    fn reverted(&self, now: Option<&[u8]>, settings: &SettingsFile) -> Option<Vec<u8>> {
         let Some(now) = now else {
             return self.original.clone();
         };
-        if self.original.as_deref() == Some(now) || self.changes().any(|c| c.content == now) {
+        // Sem item mudado, o modo leve não escreveu neste arquivo, mesmo que o conteúdo seja igual.
+        let wrote = |now| {
+            self.changes()
+                .any(|change| !change.items.is_empty() && change.content == now)
+        };
+        if self.original.as_deref() == Some(now) || wrote(now) {
             return self.original.clone();
         }
         // O jogo ou a pessoa regravou o arquivo: volta só o que o modo leve mudou.
-        let mut text = Text::from_bytes(now);
+        let mut text = settings.text(Some(now));
+        let format = settings.format;
         for item in self.changes().flat_map(|change| &change.items) {
             match (&item.old, format) {
                 (Some(old), Format::Ini) => {
@@ -188,7 +194,7 @@ impl FileRecord {
                 (None, _) => edit::remove(&mut text.text, &item.section, &item.key),
             }
         }
-        let emptied = self.original.is_none() && text.text.trim().is_empty();
+        let emptied = self.original.is_none() && !text.is_save() && text.text.trim().is_empty();
         (!emptied).then(|| text.to_bytes())
     }
 }
@@ -256,7 +262,7 @@ impl Light {
     pub fn is_found(&self, game: &GameId) -> bool {
         game.files(&self.folders)
             .iter()
-            .all(|file| !file.required || file.path.is_file())
+            .all(|file| file.kind != Kind::Main || file.path.is_file())
     }
 
     pub fn level(&self, game: &GameId) -> Result<Option<Level>> {
@@ -271,7 +277,7 @@ impl Light {
     fn texts(&self, game: &GameId) -> Result<Vec<String>> {
         game.files(&self.folders)
             .iter()
-            .map(|file| Ok(Text::from_bytes(&read(&file.path)?.unwrap_or_default()).text))
+            .map(|file| Ok(file.text(read(&file.path)?.as_deref()).text))
             .collect()
     }
 
@@ -302,7 +308,7 @@ impl Light {
             let Some(now) = read(&settings.path)? else {
                 return Ok(false);
             };
-            let text = Text::from_bytes(&now).text;
+            let text = settings.text(Some(&now)).text;
             let kept = |item: &Item| {
                 edit::get(&text, settings.format, &item.section, &item.key)
                     .is_some_and(|value| same(&value, &item.new))
@@ -353,40 +359,46 @@ impl Light {
                 .iter()
                 .zip(&before)
                 .zip(&files)
-                .map(|((file, now), settings)| file.reverted(now.as_deref(), settings.format))
+                .map(|((file, now), settings)| file.reverted(now.as_deref(), settings))
                 .collect(),
             None => before.clone(),
         };
 
         let mut texts: Vec<Text> = originals
             .iter()
-            .map(|bytes| Text::from_bytes(bytes.as_deref().unwrap_or_default()))
+            .zip(&files)
+            .map(|(bytes, settings)| settings.text(bytes.as_deref()))
             .collect();
         let current: Vec<&str> = texts.iter().map(|text| text.text.as_str()).collect();
         let tweaks = game.tweaks(tune, vram_gb, &current);
         let mut items: Vec<Vec<Item>> = files.iter().map(|_| Vec::new()).collect();
         for tweak in tweaks {
-            let file = &files[tweak.file];
-            let text = &mut texts[tweak.file].text;
-            let old = edit::get(text, file.format, &tweak.section, tweak.key);
-            // Nos arquivos que o jogo cria, item desconhecido não é inventado.
-            if old.is_none() && file.required {
-                continue;
+            for (at, file) in files.iter().enumerate() {
+                let copied = file.kind == Kind::Copy && files[tweak.file].kind == Kind::Main;
+                if at != tweak.file && !copied {
+                    continue;
+                }
+                let text = &mut texts[at].text;
+                let old = edit::get(text, file.format, &tweak.section, tweak.key);
+                // Nos arquivos que o jogo cria, item desconhecido não é inventado.
+                if old.is_none() && file.kind != Kind::Extra {
+                    continue;
+                }
+                let Some(new) = tweak.wanted(old.as_deref()) else {
+                    continue;
+                };
+                if file.kind == Kind::Extra {
+                    edit::set_or_add(text, &tweak.section, tweak.key, new);
+                } else {
+                    edit::set(text, file.format, &tweak.section, tweak.key, new);
+                }
+                items[at].push(Item {
+                    section: tweak.section.clone(),
+                    key: tweak.key.to_owned(),
+                    new: new.to_owned(),
+                    old,
+                });
             }
-            let Some(new) = tweak.wanted(old.as_deref()) else {
-                continue;
-            };
-            if file.required {
-                edit::set(text, file.format, &tweak.section, tweak.key, new);
-            } else {
-                edit::set_or_add(text, &tweak.section, tweak.key, new);
-            }
-            items[tweak.file].push(Item {
-                section: tweak.section.clone(),
-                key: tweak.key.to_owned(),
-                new: new.to_owned(),
-                old,
-            });
         }
         Ok(Draft {
             files,
@@ -416,7 +428,7 @@ impl Light {
         if files
             .iter()
             .zip(&items)
-            .all(|(file, items)| !file.required || items.is_empty())
+            .all(|(file, items)| file.kind == Kind::Extra || items.is_empty())
         {
             return Err(LightError::NothingToChange);
         }
@@ -515,7 +527,7 @@ impl Light {
         }
         for (file, settings) in record.files.iter().zip(&files) {
             let now = read(&settings.path)?;
-            let reverted = file.reverted(now.as_deref(), settings.format);
+            let reverted = file.reverted(now.as_deref(), settings);
             if reverted != now {
                 put(&settings.path, reverted.as_deref())?;
             }
