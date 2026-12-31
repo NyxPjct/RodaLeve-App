@@ -100,12 +100,12 @@ fn close_window(app: &AppHandle) {
     }
 }
 
-/// Ícone perto do relógio, para achar o RodaLeve com a janela fechada.
+/// Ícone perto do relógio, para achar o Smoth RunVoice com a janela fechada.
 fn add_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "abrir", "Abrir RodaLeve", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "abrir", "Abrir Smoth RunVoice", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "sair", "Sair e parar o vigia", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::new()
-        .tooltip("RodaLeve")
+        .tooltip("Smoth RunVoice")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -196,10 +196,10 @@ fn main() {
     }
     let undo = std::env::args().any(|argument| argument == UNDO);
     let mut builder = tauri::Builder::default();
-    // Desfazer não pode ser entregue a um RodaLeve já aberto, que só mostraria a janela.
+    // Desfazer não pode ser entregue a um Smoth RunVoice já aberto, que só mostraria a janela.
     if !undo {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-            // O Windows pode tentar abrir o vigia com o RodaLeve já aberto.
+            // O Windows pode tentar abrir o vigia com o Smoth RunVoice já aberto.
             if !arguments.iter().any(|argument| argument == HIDDEN) {
                 show(app);
             }
@@ -240,7 +240,7 @@ fn main() {
                 return Ok(());
             }
             if let Err(error) = add_tray(app) {
-                // Sem o ícone, abrir o RodaLeve de novo mostra a janela.
+                // Sem o ícone, abrir o Smoth RunVoice de novo mostra a janela.
                 tracing::warn!("sem ícone perto do relógio: {error}");
             }
             engine.keep_startup();
@@ -248,9 +248,13 @@ fn main() {
             start_rescuer(&records);
             watch(app.handle().clone(), engine);
             watch_voice(app.handle().clone(), voice);
-            // Desligar o PC fecha o programa sem avisar, e o microfone tem que voltar antes.
+            // Desligar o PC, ou instalar outra versão, fecha o programa sem avisar, e o microfone tem que
+            // voltar antes.
             let handle = app.handle().clone();
-            session::on_end(move || handle.state::<App>().close());
+            session::on_end(move || {
+                handle.state::<App>().close();
+                handle.exit(0);
+            });
             if !hidden {
                 show(app.handle());
             }
@@ -281,7 +285,7 @@ fn main() {
             commands::update,
         ])
         .build(tauri::generate_context!())
-        .expect("não foi possível abrir o RodaLeve");
+        .expect("não foi possível abrir o Smoth RunVoice");
     app.run(|app, event| match event {
         // A janela fechou, mas ainda há trabalho: o programa continua perto do relógio.
         RunEvent::ExitRequested {

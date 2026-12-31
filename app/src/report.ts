@@ -53,7 +53,7 @@ export function report(
     .filter((game) => game.found && game.verdict?.reasons.length)
     .map((game) => `- ${game.name}: ${game.verdict!.reasons.join(" ")}`);
   return [
-    `RodaLeve ${version}`,
+    `Smoth RunVoice ${version}`,
     pc
       ? `PC: ${pc.gpu ?? "placa não reconhecida"}, ${pc.cpu}, ${pc.ram_gb} GB de memória`
       : "PC: não consegui analisar",

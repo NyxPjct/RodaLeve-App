@@ -217,7 +217,7 @@ mod windows_only {
             // O tempo do sistema já inclui o tempo parado.
             Some((number(idle), number(kernel) + number(user)))
         };
-        // O momento mais calmo de três: o próprio RodaLeve acabou de abrir e também gasta.
+        // O momento mais calmo de três: o próprio Smoth RunVoice acabou de abrir e também gasta.
         (0..3)
             .filter_map(|_| {
                 let (idle, total) = sample()?;

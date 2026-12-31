@@ -151,7 +151,7 @@ fn progress(app: &AppHandle) -> impl Fn(u64, Option<u64>) + '_ {
     }
 }
 
-/// Pasta do instalador da versão nova, dentro da pasta do RodaLeve.
+/// Pasta do instalador da versão nova, dentro da pasta do Smoth RunVoice.
 pub const UPDATE: &str = "atualizacao";
 /// Pasta do instalador do microfone virtual.
 const CABLE: &str = "microfone-virtual";
@@ -330,13 +330,13 @@ pub async fn find_update() -> Reply<Option<News>> {
     update::newer(&source, version()).await.map_err(message)
 }
 
-/// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o RodaLeve de novo.
+/// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o Smoth RunVoice de novo.
 #[tauri::command]
 pub async fn update(app: AppHandle, state: State<'_, App>) -> Reply<()> {
     let _tools = state.tools.lock().await;
     let news = find_update()
         .await?
-        .ok_or("O RodaLeve já está na versão mais nova.")?;
+        .ok_or("O Smoth RunVoice já está na versão mais nova.")?;
     let folder = state.data.join(UPDATE);
     let installer = news
         .download(&folder, progress(&app))

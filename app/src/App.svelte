@@ -42,7 +42,7 @@
 
 <div class="app">
   <nav aria-label="Páginas">
-    <h1>RodaLeve</h1>
+    <h1>Smoth RunVoice</h1>
     <ul>
       <li>
         <button aria-current={page === "monster" ? "page" : undefined} onclick={() => (page = "monster")}>

@@ -35,7 +35,7 @@
       <p>
         Em Desempenho, abra Ajuste e escolha o padrão. Até a versão 0.5.0, este guia dizia para subir o limite de
         energia e a memória da placa. Isso esquenta mais, puxa mais energia e pode travar o jogo ou desligar o PC. Se
-        você fez, desfaça: o RodaLeve não consegue mudar isso por você.
+        você fez, desfaça: o Smoth RunVoice não consegue mudar isso por você.
       </p>
     </li>
     <li>

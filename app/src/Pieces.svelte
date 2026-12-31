@@ -25,7 +25,7 @@
 </script>
 
 <section aria-labelledby="pieces">
-  <h3 id="pieces">As peças virtuais do RodaLeve</h3>
+  <h3 id="pieces">As peças virtuais do Smoth RunVoice</h3>
   <div class={["pair", { on: guard.on, working }]}>
     <article aria-labelledby="supernova">
       <svg viewBox="0 0 400 130" aria-hidden="true">

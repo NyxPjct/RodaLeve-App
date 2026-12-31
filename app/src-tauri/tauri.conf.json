@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "RodaLeve",
+  "productName": "Smoth RunVoice",
   "identifier": "io.github.rodaleve",
   "build": {
     "beforeBuildCommand": "npm run build",
@@ -13,7 +13,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "RodaLeve",
+        "title": "Smoth RunVoice",
         "width": 1180,
         "height": 720,
         "minWidth": 760,
@@ -35,7 +35,7 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["PortugueseBR"],
-        "installerHooks": "desinstalar.nsh"
+        "installerHooks": "instalador.nsh"
       }
     }
   }

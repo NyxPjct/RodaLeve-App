@@ -154,7 +154,7 @@ pub(crate) fn put(path: &Path, content: Option<&[u8]>) -> Result<()> {
     }
 }
 
-/// Grava um arquivo do próprio RodaLeve. `None` apaga.
+/// Grava um arquivo do próprio Smoth RunVoice. `None` apaga.
 pub(crate) fn save<T: Serialize>(path: &Path, value: Option<&T>) -> Result<()> {
     let file = |error: std::io::Error| LightError::File {
         path: path.to_owned(),
@@ -170,7 +170,7 @@ pub(crate) fn save<T: Serialize>(path: &Path, value: Option<&T>) -> Result<()> {
     put(path, bytes.as_deref())
 }
 
-/// Um arquivo estragado do próprio RodaLeve não pode impedir o resto: começa de novo.
+/// Um arquivo estragado do próprio Smoth RunVoice não pode impedir o resto: começa de novo.
 pub(crate) fn load<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T {
     let read = read(path).and_then(|bytes| {
         bytes.map_or(Ok(T::default()), |bytes| {

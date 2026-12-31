@@ -257,7 +257,7 @@ fn everything_comes_back_when_the_game_closes() {
     assert!(!home.guard.tick().closed, "avisa uma vez só");
 }
 
-/// O registro vem antes da mudança: se o RodaLeve cair, ele sabe o que soltar ao voltar.
+/// O registro vem antes da mudança: se o Smoth RunVoice cair, ele sabe o que soltar ao voltar.
 #[test]
 fn a_crash_does_not_leave_anything_held() {
     let home = home();
@@ -605,7 +605,7 @@ fn block(path: &std::path::Path) {
     std::fs::create_dir_all(path.join("ocupada")).unwrap();
 }
 
-/// O RodaLeve solta tudo ao sair. Uma volta do vigia no mesmo instante não pode segurar de novo.
+/// O Smoth RunVoice solta tudo ao sair. Uma volta do vigia no mesmo instante não pode segurar de novo.
 #[test]
 fn nothing_is_held_again_while_closing() {
     let home = home();
@@ -710,7 +710,7 @@ fn a_long_game_is_hardly_looked_at() {
     assert!((1..=20).contains(&looks), "{looks}");
 }
 
-/// É o que diz que a janela do RodaLeve já pode sair da memória.
+/// É o que diz que a janela do Smoth RunVoice já pode sair da memória.
 #[test]
 fn knows_how_long_the_game_has_been_in_front() {
     let home = home();

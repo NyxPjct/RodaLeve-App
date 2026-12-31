@@ -248,7 +248,7 @@
         void run(() => chooseMic(mic));
       }}
     >
-      <option value="">O que o Windows usa{!voice.mic && voice.using ? ` (${voice.using})` : ""}</option>
+      <option value="">O que o Windows usa{!voice.mic && voice.using ? `: ${voice.using}` : ""}</option>
       {#each voice.mics as mic (mic.id)}<option value={mic.id}>{mic.name}</option>{/each}
       {#if voice.mic && !voice.mics.some((mic) => mic.id === voice?.mic)}
         <option value={voice.mic}>O que você escolheu, desligado agora</option>

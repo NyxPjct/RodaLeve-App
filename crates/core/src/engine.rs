@@ -35,7 +35,7 @@ pub enum EngineError {
     Light(#[from] LightError),
     #[error(transparent)]
     Monster(#[from] MonsterError),
-    #[error("Não consegui acessar os dados do RodaLeve: {0}")]
+    #[error("Não consegui acessar os dados do Smoth RunVoice: {0}")]
     Io(#[from] io::Error),
 }
 
@@ -212,7 +212,7 @@ impl Engine {
             .map_or(Level::Lighter, |pc| judge(game, pc).level)
     }
 
-    /// Desfaz no Windows o que versões antigas ligavam e esta não liga mais. Chame quando o RodaLeve
+    /// Desfaz no Windows o que versões antigas ligavam e esta não liga mais. Chame quando o Smoth RunVoice
     /// abrir. Nos jogos, quem faz isso é [`Self::keep_light`].
     pub fn retire(&self) {
         let _busy = self.change();
@@ -222,7 +222,7 @@ impl Engine {
         }
     }
 
-    /// Com o vigia ligado, ele continua abrindo com o Windows. Chame quando o RodaLeve abrir.
+    /// Com o vigia ligado, ele continua abrindo com o Windows. Chame quando o Smoth RunVoice abrir.
     pub fn keep_startup(&self) {
         let _busy = self.change();
         if self.guard.is_on()
@@ -386,7 +386,7 @@ impl Engine {
         Ok(problems)
     }
 
-    /// Volta tudo o que o RodaLeve mudou, no Windows e nos jogos.
+    /// Volta tudo o que o Smoth RunVoice mudou, no Windows e nos jogos.
     pub fn turn_off(&self) -> Result<Vec<String>> {
         let _busy = self.change();
         let mut problems: Vec<String> = [

@@ -1,4 +1,5 @@
-//! Avisa quando o Windows vai desligar ou sair da conta, que fecha os programas sem esperar.
+//! Avisa quando o Windows vai desligar, sair da conta ou trocar este programa por outra versão, que fecha
+//! os programas sem esperar.
 
 /// Chama `then` nessa hora. O Windows espera ela terminar, por poucos segundos.
 #[cfg(windows)]

@@ -37,7 +37,7 @@ impl Hub {
     }
     fn file(&self, tag: &str) -> String {
         format!(
-            "{}/{REPO}/releases/download/{tag}/RodaLeve-instalador.exe",
+            "{}/{REPO}/releases/download/{tag}/Smoth-RunVoice-Setup.exe",
             self.server.uri()
         )
     }
@@ -46,9 +46,9 @@ impl Hub {
             "tag_name": tag,
             "body": "- Mais rápido",
             "assets": [
-                { "name": "RodaLeve-codigo.zip", "size": 1, "browser_download_url": "x", "digest": null },
+                { "name": "codigo.zip", "size": 1, "browser_download_url": "x", "digest": null },
                 {
-                    "name": "RodaLeve-instalador.exe",
+                    "name": "Smoth-RunVoice-Setup.exe",
                     "size": INSTALLER.len(),
                     "browser_download_url": self.file(tag),
                     "digest": digest(),
@@ -59,7 +59,7 @@ impl Hub {
     async fn answer(&self, status: u16, body: serde_json::Value) {
         Mock::given(method("GET"))
             // O GitHub recusa pedidos sem nome.
-            .and(header("user-agent", "RodaLeve"))
+            .and(header("user-agent", "SmothRunVoice"))
             .and(path(format!("/repos/{REPO}/releases/latest")))
             .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(&self.server)
@@ -68,7 +68,7 @@ impl Hub {
     async fn serve(&self, tag: &str, body: &[u8]) {
         Mock::given(method("GET"))
             .and(path(format!(
-                "/{REPO}/releases/download/{tag}/RodaLeve-instalador.exe"
+                "/{REPO}/releases/download/{tag}/Smoth-RunVoice-Setup.exe"
             )))
             .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
             .mount(&self.server)
