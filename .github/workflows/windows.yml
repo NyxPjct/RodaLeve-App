@@ -120,21 +120,6 @@ jobs:
           node app/teste-arcanemp.mjs RodaLeve-instalador.exe "$version"
         shell: bash
 
-  # Só para comparar, na primeira vez.
-  antes:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: |
-          curl -fsSL --retry 3 -o a-052.exe https://github.com/NyxPjct/RodaLeve-App/releases/download/v0.5.2/RodaLeve-instalador.exe
-          echo "03c42137b84bbd85d2e37a2ef9320813afe510efdce0d04a55e6f5087f1cb453  a-052.exe" | sha256sum -c
-          node app/teste-arcanemp.mjs a-052.exe 0.5.2 --so-mede
-        shell: bash
-
   # Uma versão nova no Cargo.toml, já na main, vira uma versão publicada.
   publicar:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

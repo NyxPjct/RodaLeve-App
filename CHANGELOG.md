@@ -2,6 +2,14 @@
 
 O texto de cada versão aparece dentro do app, em **O que mudou**.
 
+## 0.6.0 (2026-12-31)
+
+- **O Modo Monstro agora vale no ArcaneMP.** Até a 0.5.2 não valia: o vigia não reconhecia o jogo, e o modo leve mudava a pasta do Hogwarts Legacy normal. Agora ele tem página própria, o vigia segura o que gasta por trás e o modo leve muda os ajustes certos.
+- No ArcaneMP, o modo leve também deixa as pessoas por perto mais simples, que é o que mais pesa em servidor cheio.
+- Com o jogo aberto, a janela do RodaLeve sai da memória sozinha depois de 10 segundos. Só o vigia continua, e ele olha o PC bem menos vezes. No nosso teste, a memória que o RodaLeve usa durante o jogo caiu de cerca de 60 MB para 5 MB. Para abrir de novo, clique no ícone perto do relógio.
+- O exame diz por que o jogo caiu, quando o próprio jogo anotou: faltou memória, a placa parou de responder, quanto tempo durou e em qual placa ele estava. O relatório leva isso junto, sem o seu nome.
+- O exame também mostra jogo que parou de responder, memória do PC que acabou e memória virtual desligada ou pequena.
+
 ## 0.5.2 (2026-12-30)
 
 - O guia da RX 580 reconhece notebook e mostra os passos certos para ele: ventilação, tomada e carregador, sem mandar mexer em fonte nem em cabo.

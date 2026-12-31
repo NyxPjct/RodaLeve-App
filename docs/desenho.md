@@ -36,7 +36,8 @@ continuar valendo nos servidores do FiveM e do ArcaneMP. Grátis e de código ab
 |---|---|---|
 | GTA V (Legacy) | `Documentos\Rockstar Games\GTA V\settings.xml` | guias da comunidade |
 | FiveM | `%APPDATA%\CitizenFX\gta5_settings.xml` | código do FiveM, `VidBehavior.cpp` |
-| Hogwarts Legacy e ArcaneMP | `%LOCALAPPDATA%\Hogwarts Legacy\Saved\Config\WindowsNoEditor\{GameUserSettings,Engine}.ini` | guias da comunidade |
+| Hogwarts Legacy | `%LOCALAPPDATA%\Hogwarts Legacy\Saved\Config\WindowsNoEditor\{GameUserSettings,Engine}.ini` | guias da comunidade |
+| ArcaneMP | Os mesmos arquivos em `%LOCALAPPDATA%\Hogwarts Legacy\ArcaneMP\Saved`, e `SaveGames\<conta>\SavedUserOptions.sav` | linha de comando do jogo em registros de queda publicados |
 
 ## Regras
 
@@ -52,6 +53,6 @@ continuar valendo nos servidores do FiveM e do ArcaneMP. Grátis e de código ab
 ## O que ainda não foi provado
 
 - O ganho real em cada jogo.
-- Se o ArcaneMP usa a mesma pasta de configurações do jogo normal.
+- No ArcaneMP, se a cópia dos ajustes no `.sav` vale mais que o `.ini`. Uma fonte só diz isso, então o modo leve muda as duas.
 - O nome `AMD_FSR2_Performance`. Só `AMD_FSR2_Quality` e `DLSS_Performance` apareceram em arquivos reais.
 - A tabela do `SamplingMode` do GTA V vem de uma só fonte (fivelaunch.help).

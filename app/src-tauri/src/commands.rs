@@ -13,7 +13,12 @@ use rodaleve_core::{
     upscale,
 };
 use serde::Serialize;
-use std::{path::PathBuf, process::Command, sync::Arc};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::{Arc, PoisonError},
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;
 
@@ -26,6 +31,8 @@ pub struct App {
     changing: Mutex<()>,
     /// Uma medição ou download por vez, sem impedir de desfazer.
     tools: Mutex<()>,
+    /// Quando a pessoa chamou a janela pela última vez.
+    shown: std::sync::Mutex<Instant>,
 }
 
 /// O vigia está ligado, ou um ajuste da Supernova espera um jogo fechar.
@@ -40,6 +47,7 @@ impl App {
             data,
             changing: Mutex::new(()),
             tools: Mutex::new(()),
+            shown: std::sync::Mutex::new(Instant::now()),
         }
     }
 
@@ -48,9 +56,16 @@ impl App {
         is_needed(&self.engine)
     }
 
-    /// Está medindo, baixando ou mudando algo que a tela espera?
-    pub fn is_busy(&self) -> bool {
-        self.tools.try_lock().is_err() || self.changing.try_lock().is_err()
+    /// A pessoa chamou a janela agora.
+    pub fn note_shown(&self) {
+        *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    /// A janela está parada há `time`: ninguém a chamou, e ela não espera uma medição, um download
+    /// nem uma mudança. O jogo pode continuar na frente enquanto ela ainda está abrindo.
+    pub fn is_idle(&self, time: Duration) -> bool {
+        let shown = *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        shown.elapsed() >= time && self.tools.try_lock().is_ok() && self.changing.try_lock().is_ok()
     }
 
     /// Solta tudo o que o vigia segura, e nada mais é segurado.

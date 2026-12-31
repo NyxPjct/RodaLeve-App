@@ -36,12 +36,19 @@ O RodaLeve foi testado sem os jogos e sem o PC de ninguém. Este teste mostra se
 
 ## Testar o vigia
 
-1. Com o Modo Monstro ligado, feche a janela do RodaLeve. O ícone continua perto do relógio.
-2. Deixe o navegador aberto com algumas abas e abra o jogo.
+1. Com o Modo Monstro ligado, deixe a janela do RodaLeve aberta. Abra também o navegador, com algumas abas.
+2. Abra o jogo. Dez segundos depois, a janela do RodaLeve fecha sozinha. O ícone continua perto do relógio.
 3. Jogue uns minutos, volte ao Windows com Alt+Tab e confira se o navegador funciona.
 4. Feche o jogo e abra o RodaLeve pelo ícone. A **Última partida** diz o que foi segurado.
 5. Com o jogo na frente, feche o RodaLeve à força no Gerenciador de Tarefas. O navegador tem que voltar sozinho.
 6. Se algum programa fez falta, abra **Escolher o que fazer com cada programa** e marque **Deixar em paz**.
+
+## Testar no ArcaneMP
+
+1. Abra o ArcaneMP, entre em um servidor e feche. Assim ele cria os ajustes dele.
+2. No RodaLeve, abra a página **ArcaneMP** e veja se o modo leve está instalado. Se não estiver, instale.
+3. Nos ajustes do ArcaneMP, deixe o detalhe da multidão no mínimo e a geração de quadros desligada.
+4. Jogue em um lugar com gente. Depois, a **Última partida** tem que dizer ArcaneMP.
 
 ## Testar a atualização
 
@@ -51,7 +58,7 @@ O RodaLeve foi testado sem os jogos e sem o PC de ninguém. Este teste mostra se
 
 ## Se o jogo fechar, a tela apagar ou um aparelho desconectar
 
-1. Abra o RodaLeve e clique em **Examinar de novo**. Leia **Erros anotados pelo Windows**.
+1. Abra o RodaLeve e clique em **Examinar de novo**. Leia **Quedas do jogo**, se aparecer, e **Erros anotados pelo Windows**.
 2. Clique em **Copiar relatório** e guarde o texto.
 3. Clique em **Voltar tudo ao que era**, saia do RodaLeve pelo ícone perto do relógio, reinicie o PC e jogue o mesmo
    tempo sem ele. Se acontecer de novo, a causa não é o RodaLeve: comece pela temperatura, pela fonte e pelo driver.

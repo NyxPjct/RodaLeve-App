@@ -45,7 +45,7 @@ Pedido em 2026-12-29: com qualquer jogo aberto, toda a prioridade vai para ele e
 ## O modo leve automático
 
 O jogo lê os ajustes só quando abre e grava os dele quando fecha. Por isso o modo leve entra com o jogo fechado, e não no
-momento em que ele abre: quando o RodaLeve abre, quando um jogo fecha e a cada 30 segundos sem jogo. Desfazer em um jogo
+momento em que ele abre: quando o RodaLeve abre, quando um jogo fecha e a cada 30 segundos sem jogo aberto. Desfazer em um jogo
 desliga o automático só nele.
 
 ## Supernova 5000 e Kaibam 777
@@ -97,6 +97,37 @@ desconectando. A causa não foi provada: faltam os registros daquele PC. Saiu tu
 O que o RodaLeve ligou é desfeito quando a versão nova abre. O que a pessoa mudou no AMD Software, só ela desfaz.
 
 O exame lê os registros do Windows, e o relatório leva isso a quem vai ajudar.
+
+## O ArcaneMP e o RodaLeve mais leve (0.6)
+
+Em 2026-12-31, a pessoa contou que o ArcaneMP também travava e pediu o Modo Monstro nele, sem o RodaLeve gastar processador
+e memória.
+
+**O Modo Monstro não valia no ArcaneMP.** O jogo roda dentro do `ArcaneMPLauncher.exe`, e o vigia ignorava todo programa
+terminado em "launcher". Os ajustes dele também ficam em outra pasta. Agora ele é um jogo com página própria:
+
+- **As pessoas por perto são o que mais pesa.** Em uma medição publicada por outro projeto, com 100 pessoas, deixar os
+  personagens mais simples levou de 39 para 57 quadros. O modo leve faz isso só no ArcaneMP.
+- **A segunda cópia dos ajustes** só muda se o formato for exatamente o conhecido. Ela nunca é apagada.
+- **O tecido das roupas não é desligado**: isso derruba o jogo ao se teletransportar.
+- **Memória**: a mesma medição achou de 16,6 a 21 GB só do ArcaneMP. Com menos de 24 GB no PC, a página dele avisa.
+
+**O RodaLeve com o jogo aberto:**
+
+- A janela é uma página da web e sai da memória depois de 10 segundos de jogo, menos no meio de uma medição, um download ou
+  uma mudança.
+- O vigia vê a cada segundo quem está na frente, que é uma pergunta barata. A lista de programas, que custa mais, só a cada
+  5 segundos no primeiro minuto e a cada 30 depois.
+- Nada é procurado no disco durante o jogo.
+- Quem chama a janela no meio do jogo tem outros 10 segundos com ela, mesmo que o jogo continue na frente.
+
+Medido em um Windows de verdade, com um ArcaneMP de mentira na frente: a 0.5.2 usava de 58 a 69 MB em 8 programas, e esta usa
+4,5 MB em 2. De processador, a 0.5.2 já usava menos de 0,2%. O teste `app/teste-arcanemp.mjs` repete isso a cada versão.
+
+**Por que o jogo caiu.** Os jogos da Unreal gravam cada queda na própria pasta. O exame lê o motivo, a duração, a placa usada e
+a memória livre, e mais nada: o arquivo também tem conta e pastas da pessoa. Do Windows, passa a ler quando a memória do PC
+acabou e quando um programa parou de responder. Memória virtual desligada ou pequena também aparece, porque aí o jogo fecha em
+vez de ficar lento.
 
 ## A atualização por dentro
 

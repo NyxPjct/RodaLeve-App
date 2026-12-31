@@ -171,14 +171,12 @@ await run(async () => {
     say(`RodaLeve ${version}: segurou ${held().join(", ") || "nada"} com o ArcaneMP na frente`);
   } else {
     await until("o vigia segurar o torrent", 20, () => held().includes("qbittorrent.exe"));
-    say("ok: o vigia reconheceu o ArcaneMP e segurou o torrent");
-    check(!held().some((name) => /arcane/i.test(name)), "sem tocar no jogo");
+    check(!held().some((name) => /arcane/i.test(name)), "o vigia reconheceu o ArcaneMP e segurou só o torrent");
     await until("a janela sair da memória", 40, () => footprint().window === 0);
     say("ok: a janela do RodaLeve saiu da memória sozinha");
     await sleep(60_000);
     const { ram, share } = await measure();
-    check(ram < 40, "menos de 40 MB com o jogo aberto");
-    check(share < 0.5, "menos de meio por cento do processador");
+    check(ram < 20 && share < 0.5, "menos de 20 MB e de meio por cento do processador com o jogo aberto");
 
     open();
     const seen = await until("a janela abrir de novo no meio do jogo", 60, async () =>

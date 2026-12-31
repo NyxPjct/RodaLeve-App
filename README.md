@@ -13,6 +13,7 @@ atualiza por dentro.
   você sai do jogo, tudo volta ao normal.
 - **Supernova 5000 e Kaibam 777**: a placa de vídeo e o processador virtuais do RodaLeve. São uma camada em cima
   das peças de verdade: tiram o máximo delas para o jogo, e não criam força nova.
+- **Leve de verdade**: com o jogo aberto, a janela do RodaLeve sai da memória sozinha. Só o vigia continua.
 - **Modo leve automático**: deixa o jogo mais leve antes de ele abrir e coloca de volta se o jogo trocar.
 - **Meta de FPS**: você escolhe quantos quadros por segundo quer e mede. O RodaLeve vê se quem segura é a placa de
   vídeo, o processador ou um limite de FPS, escolhe o próximo ajuste e coloca quando o jogo fecha.
@@ -24,7 +25,8 @@ Outro clique desfaz tudo.
 |---|---|---|
 | FiveM | Muda as configurações do FiveM | Deve valer em todos, ainda não testado |
 | GTA V (Legacy) | Muda as configurações do GTA V | GTA V normal |
-| Hogwarts Legacy | Muda as configurações do jogo | Deve valer no ArcaneMP, ainda não testado |
+| ArcaneMP | Muda as configurações do ArcaneMP, que são separadas das do Hogwarts Legacy | Deve valer em todos, ainda não testado |
+| Hogwarts Legacy | Muda as configurações do jogo | Jogo normal |
 | Jogos feitos na Unreal | Muda as mesmas opções do menu do jogo, depois que ele abriu uma vez | Deve valer em todos, ainda não testado |
 | Qualquer jogo | O vigia segura o que gasta por trás. O [Magpie](https://github.com/Blinue/Magpie) amplia uma janela pequena | Vale em todos |
 
@@ -42,8 +44,8 @@ O GTA V Enhanced ainda não é compatível.
 
 ## O que ele muda no seu PC
 
-**Nos jogos:** só os arquivos de configuração na pasta do seu usuário. No Hogwarts Legacy, ele também cria o
-`Engine.ini` se não existir. Ele guarda uma cópia antes de mexer, em
+**Nos jogos:** só os arquivos de configuração na pasta do seu usuário. No Hogwarts Legacy e no ArcaneMP, ele
+também cria o `Engine.ini` se não existir. No ArcaneMP, muda também a segunda cópia que o jogo guarda dos ajustes. Ele guarda uma cópia antes de mexer, em
 `%LOCALAPPDATA%\io.github.rodaleve\jogos\originais`. Não altera os arquivos do jogo nem entra nele
 enquanto roda.
 
@@ -58,8 +60,9 @@ usando. Nada é fechado nem parado, e um segundo programa pequeno solta tudo se 
 Windows, no antivírus, no antitrapaça, no programa da placa de vídeo nem em programa que não conhece. Você escolhe o que
 fazer com cada um.
 
-**No exame**, ele lê os erros que o Windows anotou nos últimos 7 dias. Eles só saem do PC se você copiar o relatório e
-mandar para alguém.
+**No exame**, ele lê os erros que o Windows anotou e as quedas que os jogos da Unreal gravaram nos últimos 7 dias. De cada
+queda, só usa o motivo, a duração, a placa e a memória livre. Isso só sai do PC se você copiar o relatório e mandar para
+alguém.
 
 Para desfazer, clique em **Voltar tudo ao que era**, no Modo Monstro. O desinstalador também oferece isso.
 

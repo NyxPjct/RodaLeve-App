@@ -71,6 +71,12 @@ fn show(app: &AppHandle) {
     let app = app.clone();
     // No Windows, criar a janela dentro de um aviso trava o programa.
     thread::spawn(move || {
+        let note = || {
+            if let Some(state) = app.try_state::<App>() {
+                state.note_shown();
+            }
+        };
+        note();
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -81,6 +87,8 @@ fn show(app: &AppHandle) {
         if let Err(error) = built {
             tracing::error!("janela não abriu: {error}");
         }
+        // Em um PC lento, abrir já gasta alguns segundos.
+        note();
     });
 }
 
@@ -158,7 +166,9 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
                 }
                 let playing = engine.guard().in_game_for();
                 if playing.is_some_and(|seconds| seconds >= CLOSE_WINDOW)
-                    && !app.state::<App>().is_busy()
+                    && app
+                        .state::<App>()
+                        .is_idle(Duration::from_secs(CLOSE_WINDOW))
                 {
                     close_window(&app);
                 }
