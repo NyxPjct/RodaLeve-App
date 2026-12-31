@@ -13,6 +13,8 @@ because it has no paid signature: click **More info**, then **Run anyway**. Afte
 
 One click prepares Windows and your games. Another click puts everything back.
 
+![The Monster Mode page, with the Supernova 5000 and Kaibam 777 cards](docs/imagens/modo-monstro.png)
+
 - **PC checkup**: looks at each part, reads the errors Windows wrote down, and tells you what to fix first.
 - **Game watcher**: notices when any game opens and holds back the programs that are busy in the background. When you
   leave the game, they go back to normal.
@@ -26,6 +28,8 @@ One click prepares Windows and your games. Another click puts everything back.
 ## Voice changer (Modificador de voz)
 
 Other players hear your changed voice, in games and on Discord.
+
+![The voice changer page, on air, with ten voices to pick from](docs/imagens/modificador-de-voz.png)
 
 - **Ten voices**: deep, monster, male, female, high, squirrel, robot, radio, cave and normal, with a slider to make each
   one lower or higher.
