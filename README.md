@@ -49,7 +49,7 @@ checks the file before opening it.
 - It doesn't turn your graphics card into a more expensive one. Your own card still draws the game.
 - Light mode makes the picture worse. That is where the extra speed comes from.
 - A PC far below a game's minimum still won't run it well, and a crowded server is still heavy.
-- The changed voice arrives slightly late, by less than a tenth of a second.
+- The changed voice arrives slightly late. The effect itself adds about 0.04 seconds, and Windows adds a bit more.
 - Some games have rules about voice changers. Check the rules of the server you play on, and don't use it to pretend to
   be someone else.
 - It has been tested on real Windows machines in the cloud, with simulated games and microphones, and on few home PCs so far.

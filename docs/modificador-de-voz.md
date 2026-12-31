@@ -27,7 +27,7 @@ O pior defeito possível é a pessoa ficar sem microfone. As regras:
 
 - O microfone de verdade só abre quando algum programa está ouvindo o virtual, e fecha um minuto depois de ninguém ouvir.
 - A conta toda é feita em pedaços de 10 milésimos de segundo, sem placa de vídeo.
-- O atraso da conta é de 40 milésimos. Com o do Windows, fica abaixo de um décimo de segundo.
+- O atraso da conta é de 40 milésimos. O do Windows vem por cima e muda de um PC para outro.
 - Dois aparelhos nunca têm o relógio igual. O programa estica ou encolhe o som em até 2% para um acompanhar o outro sem
   estalo.
 
