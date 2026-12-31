@@ -26,8 +26,9 @@
     fivem:
       "Fica no seu PC, então deve valer em todos os servidores. Servidor muito pesado continua pesado.",
     "gta-v": "Vale para o GTA V normal. O FiveM tem configurações próprias: instale nele também.",
-    hogwarts:
-      "O ArcaneMP abre este mesmo jogo, então deve valer nos servidores dele também. Isso ainda não foi testado.",
+    hogwarts: "Vale para o jogo normal. O ArcaneMP tem configurações próprias: instale nele também.",
+    arcanemp:
+      "Fica no seu PC, então deve valer em todos os servidores. Com muita gente por perto, quem segura é o processador e a memória: nos ajustes do ArcaneMP, deixe o detalhe da multidão no mínimo.",
   };
 
   async function run(what: Job["what"], action: () => Promise<View>) {

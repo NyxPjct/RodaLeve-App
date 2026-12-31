@@ -97,6 +97,7 @@
     {#if busy === "measure"}
       <p role="status">
         Quando o Windows pedir permissão, responda Sim e volte para o jogo em até 15 segundos. Fique nele por mais 30.
+        Depois esta janela fecha, e o resultado aparece aqui quando você abrir de novo.
       </p>
     {/if}
   </div>

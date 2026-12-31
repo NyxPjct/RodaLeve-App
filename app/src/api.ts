@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** `fivem`, `gta-v`, `hogwarts` ou `unreal:` e o nome da pasta do jogo. */
+/** `fivem`, `gta-v`, `arcanemp`, `hogwarts` ou `unreal:` e o nome da pasta do jogo. */
 export type GameId = string;
 export type Level = "light" | "lighter" | "lightest" | "supernova";
 export type Rating = "good" | "fair" | "poor" | "unlikely" | "unknown";
@@ -47,7 +47,7 @@ export type View = { pc: Pc | null; games: Game[] };
 export type Progress = { done: number; total: number | null };
 
 export type State = "bad" | "improve" | "unknown" | "good";
-export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power" | "errors";
+export type PartId = "disk" | "gpu" | "memory" | "cpu" | "screen" | "programs" | "power" | "errors" | "crashes";
 export type Link = "amd-driver" | "nvidia-driver" | "intel-driver" | "screen-settings";
 export type Part = {
   id: PartId;
@@ -58,14 +58,26 @@ export type Part = {
   link: Link | null;
 };
 export type Stick = { mb: number; kind: string | null; speed: number; configured: number };
-/** Um erro que o Windows anotou. `what`: o programa que fechou e a parte dele que falhou. */
+/**
+ * Um erro que o Windows anotou. `what`: o programa e a parte dele que falhou. Em `memory`, quem mais ocupava.
+ */
 export type Event = {
-  kind: "card" | "power" | "part" | "blue-screen" | "device" | "crash";
+  kind: "card" | "power" | "part" | "blue-screen" | "device" | "crash" | "hang" | "memory";
   when: string;
   what: string | null;
 };
-/** `slots`: encaixes de memória da placa-mãe, com `null` nos vazios. `events`: os erros de sete dias. */
-export type Exam = { parts: Part[]; slots: (Stick | null)[]; events: Event[] };
+/** Uma queda que o próprio jogo anotou. `when`: milissegundos desde 1970. `card`: a placa em que ele rodava. */
+export type Crash = {
+  game: string;
+  when: number;
+  cause: "memory" | "video-memory" | "card" | "other";
+  minutes: number | null;
+  card: string | null;
+  free_mb: number | null;
+  total_mb: number | null;
+};
+/** `slots`: encaixes de memória, com `null` nos vazios. `events` e `crashes`: os erros e as quedas de sete dias. */
+export type Exam = { parts: Part[]; slots: (Stick | null)[]; events: Event[]; crashes: Crash[] };
 export type Tuning = { id: string; name: string; about: string; done: boolean; suggested: boolean };
 export type Monster = { on: boolean; tunings: Tuning[]; problem: string | null };
 export type Changed = { view: View; monster: Monster; problems: string[] };

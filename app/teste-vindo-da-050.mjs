@@ -40,7 +40,8 @@ await run(async () => {
   shell(`
     if (![Diagnostics.EventLog]::SourceExists('Display')) { New-EventLog -LogName System -Source Display }
     Write-EventLog -LogName System -Source Display -EventId 4101 -EntryType Warning -Message 'amdkmdag'
-    Write-EventLog -LogName Application -Source 'Application Error' -EventId 1000 -EntryType Error -Message 'JogoDeTeste.exe'`);
+    Write-EventLog -LogName Application -Source 'Application Error' -EventId 1000 -EntryType Error -Message 'JogoDeTeste.exe'
+    Write-EventLog -LogName Application -Source 'Application Hang' -EventId 1002 -EntryType Error -Message 'OutroJogo.exe'`);
   open();
   await until("o plano de energia voltar sozinho", 60, () => powerPlan() === BALANCED);
   say("ok: abrir a versão nova devolveu o plano de energia");
@@ -53,6 +54,7 @@ await run(async () => {
   const exam = await readExam();
   check(/a placa de vídeo parou de responder 1 vez/.test(exam), "o exame achou a placa que parou de responder");
   check(/JogoDeTeste\.exe fechou com erro 1 vez/.test(exam), "e o jogo que fechou");
+  check(/OutroJogo\.exe parou de responder 1 vez/.test(exam), "e o que travou");
   check((await text()).includes("O Windows anotou erros sérios neste PC"), "e avisou no alto da tela");
 
   await until("o botão do relatório responder", 30, () => click("Copiar relatório"));

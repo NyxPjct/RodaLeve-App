@@ -1,4 +1,4 @@
-import type { Event, Exam, Guard, Monster, State, View } from "./api";
+import type { Crash, Event, Exam, Guard, Monster, State, View } from "./api";
 
 export const states: Record<State, string> = {
   bad: "Arrume primeiro",
@@ -14,7 +14,27 @@ const kinds: Record<Event["kind"], string> = {
   "blue-screen": "o Windows caiu em tela azul",
   device: "o programa de um aparelho caiu",
   crash: "programa fechou com erro",
+  hang: "programa parou de responder",
+  memory: "a memória do PC acabou",
 };
+
+const causes: Record<Crash["cause"], string> = {
+  memory: "faltou memória no PC",
+  "video-memory": "faltou memória na placa de vídeo",
+  card: "a placa de vídeo parou de responder",
+  other: "motivo desconhecido",
+};
+const gb = (mb: number) => (mb / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const crash = ({ game, when, cause, minutes, card, free_mb, total_mb }: Crash) =>
+  [
+    `- ${new Date(when).toLocaleString("pt-BR")}: ${game}`,
+    causes[cause],
+    minutes !== null && `depois de ${minutes} min`,
+    card && `na ${card}`,
+    free_mb !== null && total_mb !== null && `com ${gb(free_mb)} GB livres de ${Math.round(total_mb / 1024)} GB`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 /** O que ajuda a achar a causa de um travamento, sem nome da pessoa nem pasta dela. */
 export function report(version: string, view: View, exam: Exam | null, monster: Monster | null, guard: Guard | null) {
@@ -39,6 +59,9 @@ export function report(version: string, view: View, exam: Exam | null, monster: 
           return `- ${day}: ${kinds[kind]}${what ? `: ${what}` : ""}`;
         })
       : ["- nenhum lido"]),
+    "",
+    "Quedas que os jogos anotaram em 7 dias:",
+    ...(exam?.crashes.length ? exam.crashes.slice(0, 20).map(crash) : ["- nenhuma"]),
     "",
     `Vigia: ${guard?.on ? "ligado" : "desligado"}`,
     last

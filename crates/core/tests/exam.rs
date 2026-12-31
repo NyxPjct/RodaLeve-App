@@ -1,5 +1,7 @@
 use rodaleve_core::{
-    exam::{Disk, Driver, Facts, Link, Part, Screen, State, Stick, examine, memory_slots},
+    exam::{
+        Disk, Driver, Facts, Link, PageFile, Part, Screen, State, Stick, examine, memory_slots,
+    },
     hardware::{Gpu, Pc},
 };
 
@@ -48,6 +50,8 @@ fn healthy() -> Facts {
         heavy: vec![("chrome".into(), 900)],
         plugged_in: None,
         events: Some(Vec::new()),
+        page_file: Some(PageFile::Auto),
+        crashes: Vec::new(),
     }
 }
 fn part(pc: &Pc, facts: &Facts, id: &str) -> Part {
@@ -253,4 +257,41 @@ fn a_laptop_should_play_plugged_in() {
     assert_eq!(battery.state, State::Bad);
     assert!(battery.advice.unwrap().contains("carregador"));
     assert_eq!(part(&rx580(), &on(true), "power").state, State::Good);
+}
+
+/// Muito guia de "PC gamer" manda desligar, e aí o jogo fecha quando a memória acaba.
+#[test]
+fn virtual_memory_turned_off_or_too_small_is_a_problem() {
+    let read = |lines: &[&str]| {
+        PageFile::read(
+            &lines
+                .iter()
+                .map(|&line| line.to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(read(&[r"?:\pagefile.sys"]), PageFile::Auto);
+    assert_eq!(read(&[r"C:\pagefile.sys 0 0"]), PageFile::Auto);
+    assert_eq!(read(&[r"C:\pagefile.sys"]), PageFile::Auto);
+    assert_eq!(read(&[]), PageFile::Off);
+    assert_eq!(read(&[""]), PageFile::Off);
+    assert_eq!(
+        read(&[r"C:\pagefile.sys 1024 4096", r"D:\pagefile.sys 512 2048"]),
+        PageFile::UpTo(6144)
+    );
+
+    let memory = |page_file| {
+        let mut facts = healthy();
+        facts.page_file = page_file;
+        part(&rx580(), &facts, "memory")
+    };
+    assert_eq!(memory(None).state, State::Good);
+    let off = memory(Some(PageFile::Off));
+    assert_eq!(off.state, State::Bad);
+    assert!(off.found.contains("virtual desligada"), "{off:?}");
+    assert!(off.advice.unwrap().contains("Gerenciar automaticamente"));
+    let small = memory(Some(PageFile::UpTo(4096)));
+    assert_eq!(small.state, State::Improve);
+    assert!(small.found.contains("virtual limitada a 4 GB"), "{small:?}");
+    assert_eq!(memory(Some(PageFile::UpTo(32_768))).state, State::Good);
 }

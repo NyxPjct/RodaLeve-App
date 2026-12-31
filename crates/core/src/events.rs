@@ -17,6 +17,10 @@ pub enum Kind {
     Device,
     /// Um programa fechou com erro.
     Crash,
+    /// Um programa parou de responder.
+    Hang,
+    /// A memória do PC acabou.
+    Memory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,7 +28,7 @@ pub struct Event {
     pub kind: Kind,
     /// Quando, no horário universal, como o Windows escreve.
     pub when: String,
-    /// O programa que fechou e, entre parênteses, a parte dele que falhou.
+    /// O programa e, entre parênteses, a parte dele que falhou. Se a memória acabou, quem mais ocupava.
     pub what: Option<String>,
 }
 
@@ -74,6 +78,15 @@ fn event(text: &str) -> Option<Event> {
             });
             Kind::Crash
         }
+        ("Application Hang", 1002) => {
+            what = Some((*values(text).first()?).to_owned());
+            Kind::Hang
+        }
+        ("Microsoft-Windows-Resource-Exhaustion-Detector", 2004) => {
+            // Lista os programas que mais ocupavam memória, do maior ao menor.
+            what = between(text, "<Name>", "</Name>").map(str::to_owned);
+            Kind::Memory
+        }
         ("Windows Error Reporting", 1001) => {
             let values = values(text);
             let at = values.iter().position(|v| *v == "LiveKernelEvent")?;
@@ -105,8 +118,10 @@ pub fn recent() -> Option<Vec<Event>> {
     let system = "Provider[@Name='Display' or @Name='Microsoft-Windows-Kernel-Power' \
         or @Name='Microsoft-Windows-WHEA-Logger' \
         or @Name='Microsoft-Windows-WER-SystemErrorReporting' \
-        or @Name='Microsoft-Windows-DriverFrameworks-UserMode'] and (Level=1 or Level=2 or Level=3)";
+        or @Name='Microsoft-Windows-DriverFrameworks-UserMode' \
+        or @Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and (Level=1 or Level=2 or Level=3)";
     let programs = "((Provider[@Name='Application Error'] and EventID=1000) \
+        or (Provider[@Name='Application Hang'] and EventID=1002) \
         or (Provider[@Name='Windows Error Reporting'] and EventID=1001))";
     let mut found = read("System", &format!("*[System[{system} and {WEEK}]]"))?;
     found.extend(read(

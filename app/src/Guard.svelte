@@ -110,7 +110,8 @@
       {:else}
         <p class="big">De olho</p>
         <p>
-          Abra qualquer jogo normalmente. Pode fechar esta janela: o vigia continua perto do relógio.
+          Abra qualquer jogo normalmente. Esta janela fecha sozinha dez segundos depois, para não gastar memória, e o
+          vigia continua. Para abrir de novo, clique no ícone perto do relógio.
         </p>
       {/if}
     </div>
@@ -137,8 +138,8 @@
       />
       <span>
         <strong>Modo leve automático.</strong>
-        Já fica pronto antes de o jogo abrir. Vale no FiveM, no GTA V, no Hogwarts Legacy e nos jogos feitos na
-        Unreal que você já abriu.
+        Já fica pronto antes de o jogo abrir. Vale no FiveM, no GTA V, no ArcaneMP, no Hogwarts Legacy e nos
+        jogos feitos na Unreal que você já abriu.
         {#if guard.lightened.length}Entrou sozinho em {list.format(guard.lightened)}.{/if}
       </span>
     </label>

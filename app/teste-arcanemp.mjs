@@ -4,12 +4,12 @@
 //   node teste-arcanemp.mjs <instalador> <versão> [--so-mede]
 //
 // Com --so-mede, só mostra os números, para comparar com uma versão antiga.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { check, close, data, installed, open, program, run, say, shell, text, turnOn, uninstall, until } from "./teste-apoio.mjs";
+import { check, close, data, installed, open, program, readExam, run, say, shell, text, turnOn, uninstall, until } from "./teste-apoio.mjs";
 
 const [installer, version, onlyMeasures] = process.argv.slice(2);
 const local = process.env.LOCALAPPDATA;
@@ -21,6 +21,7 @@ const sav = join(saved, "SaveGames", "76561190000000000", "SavedUserOptions.sav"
 const client = join(local, "ForgeLauncher", "hogwartsmp", "1.0.0");
 const game = join(client, "ArcaneMPLauncher.exe");
 const torrent = join(local, "qBittorrent", "qbittorrent.exe");
+const crash = join(saved, "Crashes", "UE4CC-Windows-1", "CrashContext.runtime-xml");
 const toFront = join(client, "frente.txt");
 const records = join(data, "jogos");
 
@@ -68,10 +69,10 @@ function build(path) {
 "@`);
 }
 
+/** Abre pelo Windows, como a pessoa. Aberto por este teste, tudo pareceria parte do jogo, e o vigia pouparia. */
 const start = (path, ...rest) => {
-  const child = spawn(path, rest, { detached: true, stdio: "ignore" });
-  child.unref();
-  return child;
+  const list = rest.length ? `-ArgumentList ${rest.map((one) => `'"${one}"'`).join(", ")}` : "";
+  return Number(shell(`(Start-Process '${path}' ${list} -PassThru).Id`));
 };
 /** De quem é a janela da frente. */
 const front = () =>
@@ -117,8 +118,14 @@ const held = () => {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")).map((one) => one.name) : [];
 };
 
+/** Uma queda de uma hora atrás, como o jogo grava, com o que é da pessoa junto. */
+const crashed = `<FGenericCrashContext><RuntimeProperties><UserName>fulano</UserName><CrashType>GPUCrash</CrashType>
+<ErrorMessage>LowLevelFatalError DXGI_ERROR_DEVICE_REMOVED</ErrorMessage><SecondsSinceStart>2495</SecondsSinceStart>
+<TimeOfCrash>${(BigInt(Date.now() - 3_600_000) + 62_135_596_800_000n) * 10_000n}</TimeOfCrash>
+</RuntimeProperties></FGenericCrashContext>`;
+
 await run(async () => {
-  for (const [path, content] of [[ini, settings], [sav, save(settings)]]) {
+  for (const [path, content] of [[ini, settings], [sav, save(settings)], [crash, crashed]]) {
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, content);
   }
@@ -148,6 +155,11 @@ await run(async () => {
       value(sav, "sg.TextureQuality") === "0" && readFileSync(sav).equals(save(Buffer.from(text, "latin1"))),
       "e a segunda cópia dos ajustes, com os tamanhos certos",
     );
+    const exam = await readExam();
+    check(
+      /O ArcaneMP caiu 1 vez nos últimos 7 dias, depois de 41 min: a placa de vídeo parou de responder/.test(exam),
+      "o exame explicou a última queda do ArcaneMP",
+    );
   }
 
   start(torrent);
@@ -175,7 +187,7 @@ await run(async () => {
     check(seen, `chamado de novo, ele mostra: ${seen}`);
     await play();
     await until("a janela sair da memória outra vez", 40, () => footprint().window === 0);
-    playing.kill();
+    process.kill(playing);
     await until("o vigia perceber que o jogo fechou", 60, () => held().length === 0);
     const { last } = JSON.parse(readFileSync(join(records, "vigia.json"), "utf8"));
     check(last.name === "ArcaneMP" && last.held.includes("qbittorrent"), `última partida: ${last.name}`);

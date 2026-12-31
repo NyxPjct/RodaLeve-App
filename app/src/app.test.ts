@@ -83,6 +83,7 @@ const exam: Exam = {
   ],
   slots: [{ mb: 8192, kind: "DDR4", speed: 3200, configured: 3200 }, null],
   events: [],
+  crashes: [],
 };
 const withErrors = (state: "bad" | "improve"): Exam => ({
   ...exam,
@@ -420,8 +421,75 @@ test("erro sério anotado pelo Windows vem antes do resto; programa que fechou n
   expect(await screen.findByText("2 coisas seguram o seu PC")).toBeVisible();
 });
 
+const withCrash: Exam = {
+  ...exam,
+  parts: [
+    {
+      id: "crashes",
+      name: "Quedas do jogo",
+      state: "bad",
+      found: "O ArcaneMP caiu 1 vez nos últimos 7 dias, depois de 41 min: faltou memória no PC.",
+      advice: "Feche o navegador antes de jogar.",
+      link: null,
+    },
+    ...exam.parts,
+  ],
+  crashes: [
+    {
+      game: "ArcaneMP",
+      when: Date.UTC(2026, 11, 29, 22, 14, 5),
+      cause: "memory",
+      minutes: 41,
+      card: "Radeon RX 580 Series",
+      free_mb: 300,
+      total_mb: 16300,
+    },
+    {
+      game: "ArcaneMP",
+      when: Date.UTC(2026, 11, 28, 22, 14, 5),
+      cause: "other",
+      minutes: null,
+      card: null,
+      free_mb: null,
+      total_mb: null,
+    },
+  ],
+};
+
+test("jogo que caiu: aponta para o motivo", async () => {
+  answers.exam = () => withCrash;
+  render(App);
+  expect(await screen.findByText("Um jogo caiu nos últimos dias")).toBeVisible();
+  expect(screen.getByText(/Veja o motivo em “Quedas do jogo”/)).toBeVisible();
+  expect(screen.getByText(/faltou memória no PC/)).toBeVisible();
+});
+
+test("explica que a janela fecha sozinha quando o jogo abre", async () => {
+  render(App);
+  await screen.findByText("De olho");
+  expect(screen.getByText(/Esta janela fecha sozinha/)).toHaveTextContent(/ícone perto do relógio/);
+});
+
+test("o ArcaneMP tem página própria, separada da do Hogwarts Legacy", async () => {
+  const view = viewWith();
+  answers.view = () => ({ ...view, games: [...view.games, { ...base, id: "arcanemp", name: "ArcaneMP" }] });
+  render(App);
+  await userEvent.click(await screen.findByRole("button", { name: /^ArcaneMP/ }));
+  expect(screen.getByText(/detalhe da multidão no mínimo/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^Hogwarts Legacy/ }));
+  expect(screen.getByText(/O ArcaneMP tem configurações próprias/)).toBeVisible();
+});
+
 test("copia um relatório para mandar a quem vai ajudar", async () => {
-  answers.exam = () => withErrors("bad");
+  answers.exam = () => ({
+    ...withErrors("bad"),
+    crashes: withCrash.crashes,
+    events: [
+      ...withErrors("bad").events,
+      { kind: "hang", when: "2026-12-29T22:14:10Z", what: "ArcaneMPLauncher.exe" },
+      { kind: "memory", when: "2026-12-29T22:14:11Z", what: "chrome.exe" },
+    ],
+  });
   answers.monster = () => monsterWith({ on: true });
   answers.guard = () =>
     guardWith({ last: { name: "FiveM", exe: "FiveM.exe", minutes: 95, held: ["chrome"] } });
@@ -442,6 +510,10 @@ test("copia um relatório para mandar a quem vai ajudar", async () => {
     "Driver de 06/2022",
     `${day}: a placa de vídeo parou de responder`,
     "programa fechou com erro: GTA5.exe (atidxx64.dll)",
+    "programa parou de responder: ArcaneMPLauncher.exe",
+    "a memória do PC acabou: chrome.exe",
+    `${day}: ArcaneMP, faltou memória no PC, depois de 41 min, na Radeon RX 580 Series, com 0,3 GB livres de 16 GB`,
+    ": ArcaneMP, motivo desconhecido\n",
     "Vigia: ligado",
     "Última partida: FiveM, 95 min. Segurou chrome.",
     "Prioridade para o jogo",

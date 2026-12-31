@@ -39,9 +39,12 @@
 
   /** Um programa que fechou com erro não segura o PC; placa, peça ou energia falhando vem antes de tudo. */
   let held = $derived(
-    exam?.parts.filter((p) => p.id !== "errors" && (p.state === "bad" || p.state === "improve")).length ?? 0,
+    exam?.parts.filter(
+      (p) => p.id !== "errors" && p.id !== "crashes" && (p.state === "bad" || p.state === "improve"),
+    ).length ?? 0,
   );
   let failing = $derived(exam?.parts.some((p) => p.id === "errors" && p.state === "bad"));
+  let crashed = $derived(exam?.parts.some((p) => p.id === "crashes"));
   let copied = $state(false);
   /** O relatório na tela, para copiar à mão quando o Windows não deixa. */
   let written = $state("");
@@ -158,12 +161,14 @@
       {#if busy === "exam" && !exam}Examinando o seu PC…
       {:else if !exam}Não consegui examinar este PC. Os ajustes abaixo funcionam mesmo assim.
       {:else if failing}O Windows anotou erros sérios neste PC
+      {:else if crashed}Um jogo caiu nos últimos dias
       {:else if held === 0}Nada segurando o seu PC
       {:else if held === 1}1 coisa segura o seu PC
       {:else}{held} coisas seguram o seu PC{/if}
     </p>
     <p>
       {#if failing}Veja em “Erros anotados pelo Windows”, logo abaixo, antes de jogar de novo.
+      {:else if crashed}Veja o motivo em “Quedas do jogo”, logo abaixo, antes de jogar de novo.
       {:else}Quando o jogo abre, os programas que gastam por trás esperam. O que nem assim resolver, o exame diz qual peça
         segura.{/if}
     </p>

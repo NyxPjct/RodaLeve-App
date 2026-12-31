@@ -194,3 +194,48 @@ fn a_laptop_that_turned_off_gets_laptop_advice() {
     );
     assert!(advice(None).contains("gabinete"));
 }
+
+#[test]
+fn knows_when_memory_ran_out_and_when_a_game_froze() {
+    let data = "<UserData><MemoryExhaustionInfo xmlns='http://x'><ProcessInfo>\
+                <Process_1><Name>ArcaneMPLauncher.exe</Name><ID>9</ID></Process_1>\
+                <Process_2><Name>chrome.exe</Name></Process_2></ProcessInfo></MemoryExhaustionInfo></UserData>";
+    assert_eq!(
+        one("Microsoft-Windows-Resource-Exhaustion-Detector", 2004, data),
+        [(Kind::Memory, Some("ArcaneMPLauncher.exe".into()))]
+    );
+    assert_eq!(
+        one("Microsoft-Windows-Resource-Exhaustion-Detector", 2004, ""),
+        [(Kind::Memory, None)]
+    );
+    let data = "<Data>ArcaneMPLauncher.exe</Data><Data>1.0.0.0</Data><Data>1f4c</Data>";
+    assert_eq!(
+        one("Application Hang", 1002, data),
+        [(Kind::Hang, Some("ArcaneMPLauncher.exe".into()))]
+    );
+}
+
+#[test]
+fn the_exam_tells_a_frozen_game_from_a_closed_one() {
+    let game = Some("ArcaneMPLauncher.exe");
+    let (state, found, advice) = stability(events(&[
+        (Kind::Hang, game),
+        (Kind::Hang, game),
+        (Kind::Crash, game),
+    ]));
+    assert_eq!((state, advice), (State::Improve, None));
+    assert!(
+        found.contains("ArcaneMPLauncher.exe parou de responder 2 vezes"),
+        "{found}"
+    );
+    assert!(
+        found.contains("ArcaneMPLauncher.exe fechou com erro 1 vez"),
+        "{found}"
+    );
+
+    let (state, found, advice) = stability(events(&[(Kind::Memory, game)]));
+    assert_eq!(state, State::Bad);
+    assert!(found.contains("a memória do PC acabou 1 vez"), "{found}");
+    assert!(!found.contains("fechou"), "{found}");
+    assert!(advice.unwrap().contains("memória virtual"));
+}

@@ -375,6 +375,16 @@ impl GameId {
         }
     }
 
+    /// Onde o jogo grava as próprias quedas. `None`: ele não grava de um jeito conhecido.
+    pub(crate) fn crashes(&self, folders: &Folders) -> Option<PathBuf> {
+        let main = self
+            .files(folders)
+            .into_iter()
+            .find(|file| file.kind == Kind::Main && file.format == Format::Ini)?;
+        // Os ajustes ficam em Saved/Config/<sistema>, e as quedas, em Saved/Crashes.
+        Some(main.path.ancestors().nth(3)?.join("Crashes"))
+    }
+
     /// O que muda neste nível. `texts` são os textos atuais, na ordem de [`Self::files`].
     pub(crate) fn tweaks(&self, tune: Tune, vram_gb: Option<u32>, texts: &[&str]) -> Vec<Tweak> {
         let level = tune.level;

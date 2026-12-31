@@ -2,6 +2,7 @@
 
 use crate::{
     aim::{self, Aim, GOALS, Status, Step, Tune},
+    crash::{self, Crash},
     desk::{self, Desk},
     events::Event,
     exam::{self, Part, Stick},
@@ -100,6 +101,8 @@ pub struct Exam {
     pub slots: Vec<Option<Stick>>,
     /// Os erros que o Windows anotou nos últimos sete dias.
     pub events: Vec<Event>,
+    /// As quedas que os jogos anotaram no mesmo tempo.
+    pub crashes: Vec<Crash>,
 }
 
 /// Um jogo aberto, pronto para medir, e o que o modo leve deixou nele.
@@ -499,11 +502,16 @@ impl Engine {
     /// Demora cerca de três segundos. `None`: não deu para analisar este PC.
     pub fn exam(&self) -> Option<Exam> {
         let pc = self.pc.as_ref()?;
-        let facts = facts::collect(Some(pc));
+        let mut facts = facts::collect(Some(pc));
+        let now = std::time::UNIX_EPOCH
+            .elapsed()
+            .map_or(0, |time| time.as_millis() as u64);
+        facts.crashes = crash::recent(&self.games(), &self.folders, now);
         Some(Exam {
             parts: exam::examine(pc, &facts),
             slots: facts.slots,
             events: facts.events.unwrap_or_default(),
+            crashes: facts.crashes,
         })
     }
 

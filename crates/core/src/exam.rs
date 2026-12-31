@@ -1,7 +1,9 @@
 //! Examina o PC peça por peça e diz o que vale arrumar primeiro.
 
 use crate::{
+    crash::{Cause, Crash},
     events::{Event, Kind},
+    games::GameId,
     hardware::Pc,
 };
 use serde::Serialize;
@@ -60,6 +62,35 @@ pub struct Facts {
     pub plugged_in: Option<bool>,
     /// Os erros que o Windows anotou nos últimos sete dias.
     pub events: Option<Vec<Event>>,
+    pub page_file: Option<PageFile>,
+    /// As quedas que os jogos anotaram nos últimos sete dias, da mais nova à mais antiga.
+    pub crashes: Vec<Crash>,
+}
+
+/// A memória virtual: o pedaço do disco que o Windows usa quando a memória acaba.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageFile {
+    /// O Windows decide o tamanho.
+    Auto,
+    /// Alguém fixou o tamanho máximo, em MB.
+    UpTo(u64),
+    Off,
+}
+
+impl PageFile {
+    /// Lê a lista que o Windows guarda, uma linha por disco.
+    pub fn read(lines: &[String]) -> Self {
+        let mut most = None;
+        for line in lines.iter().filter(|line| !line.trim().is_empty()) {
+            // O caminho e, se alguém fixou, o menor e o maior tamanho. Zero: o Windows decide.
+            let largest = line.rsplit(' ').next().and_then(|n| n.parse::<u64>().ok());
+            match largest {
+                None | Some(0) => return Self::Auto,
+                Some(mb) => *most.get_or_insert(0) += mb,
+            }
+        }
+        most.map_or(Self::Off, Self::UpTo)
+    }
 }
 
 /// Do que mais precisa de atenção ao que está bom.
@@ -107,7 +138,9 @@ pub struct Part {
 
 /// O pior vem primeiro.
 pub fn examine(pc: &Pc, facts: &Facts) -> Vec<Part> {
-    let mut parts = vec![
+    // Entre as que estão ruins, a queda do jogo vem primeiro: é o que a pessoa veio procurar.
+    let mut parts: Vec<Part> = crashes(pc, facts).into_iter().collect();
+    parts.extend([
         errors(facts),
         disk(facts),
         gpu(pc, facts),
@@ -115,7 +148,7 @@ pub fn examine(pc: &Pc, facts: &Facts) -> Vec<Part> {
         cpu(pc),
         screen(facts),
         programs(facts),
-    ];
+    ]);
     parts.extend(facts.plugged_in.map(power));
     parts.sort_by_key(|part| part.state);
     parts
@@ -163,6 +196,7 @@ fn errors(facts: &Facts) -> Part {
         (Kind::Power, "o PC desligou de repente"),
         (Kind::Part, "uma peça avisou que errou"),
         (Kind::BlueScreen, "o Windows caiu em tela azul"),
+        (Kind::Memory, "a memória do PC acabou"),
         (Kind::Device, "o programa de um aparelho caiu"),
     ]
     .into_iter()
@@ -171,23 +205,31 @@ fn errors(facts: &Facts) -> Part {
     .collect();
     let serious = events
         .iter()
-        .any(|event| !matches!(event.kind, Kind::Device | Kind::Crash));
+        .any(|event| !matches!(event.kind, Kind::Device | Kind::Crash | Kind::Hang));
 
-    let mut crashed: Vec<(&str, usize)> = Vec::new();
-    for what in events.iter().filter_map(|event| event.what.as_deref()) {
+    let mut failed: Vec<(&str, Kind, usize)> = Vec::new();
+    for event in events {
+        let (Kind::Crash | Kind::Hang, Some(what)) = (event.kind, &event.what) else {
+            continue;
+        };
         let program = what.split(" (").next().unwrap_or(what);
-        match crashed.iter_mut().find(|(known, _)| *known == program) {
-            Some((_, count)) => *count += 1,
-            None => crashed.push((program, 1)),
+        match failed
+            .iter_mut()
+            .find(|(known, kind, _)| (*known, *kind) == (program, event.kind))
+        {
+            Some((.., count)) => *count += 1,
+            None => failed.push((program, event.kind, 1)),
         }
     }
-    crashed.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    found.extend(
-        crashed
-            .iter()
-            .take(3)
-            .map(|(program, count)| format!("{program} fechou com erro {}", times(*count))),
-    );
+    failed.sort_by_key(|(.., count)| std::cmp::Reverse(*count));
+    found.extend(failed.iter().take(3).map(|(program, kind, count)| {
+        let what = if *kind == Kind::Hang {
+            "parou de responder"
+        } else {
+            "fechou com erro"
+        };
+        format!("{program} {what} {}", times(*count))
+    }));
     if found.is_empty() {
         let found = "Nenhum nos últimos 7 dias.".into();
         return part("errors", name, State::Good, found);
@@ -206,6 +248,11 @@ fn errors(facts: &Facts) -> Part {
             "Desligar de repente pode ser a fonte, um cabo mal encaixado, calor ou o botão do gabinete. Confira nessa ordem."
         });
     }
+    if count(Kind::Memory) > 0 {
+        advice.push(
+            "Feche o que não usa antes de jogar e deixe o Windows cuidar da memória virtual.",
+        );
+    }
     if count(Kind::Device) > 0 {
         advice.push("Ligue o aparelho direto no PC, sem extensão, e troque de entrada USB.");
     }
@@ -218,6 +265,76 @@ fn errors(facts: &Facts) -> Part {
             format!("Nos últimos 7 dias: {}.", found.join("; ")),
         )
     }
+}
+
+/// Por que o jogo caiu, pelo que ele mesmo gravou.
+fn crashes(pc: &Pc, facts: &Facts) -> Option<Part> {
+    let last = facts.crashes.first()?;
+    let same: Vec<&Crash> = facts
+        .crashes
+        .iter()
+        .filter(|crash| crash.game == last.game)
+        .collect();
+    let game = &last.game;
+    let mut found = match same.len() {
+        1 => format!("O {game} caiu 1 vez nos últimos 7 dias"),
+        count => format!("O {game} caiu {count} vezes nos últimos 7 dias. Na última"),
+    };
+    if let Some(minutes) = last.minutes {
+        found += &format!(", depois de {minutes} min");
+    }
+    found += match last.cause {
+        Cause::Memory => ": faltou memória no PC.",
+        Cause::VideoMemory => ": faltou memória na placa de vídeo.",
+        Cause::Card => ": a placa de vídeo parou de responder.",
+        Cause::Other => ": ele não disse o motivo.",
+    };
+    if let (Some(free), Some(total)) = (last.free_mb, last.total_mb) {
+        let gb = |mb: u64| format!("{:.1}", mb as f64 / 1024.0).replace('.', ",");
+        found += &format!(
+            " Sobravam {} GB de {:.0} GB de memória.",
+            gb(free),
+            total as f64 / 1024.0
+        );
+    }
+
+    let had = |cause| same.iter().any(|crash| crash.cause == cause);
+    let arcane = *game == GameId::ArcaneMp.name();
+    let mut advice = Vec::new();
+    // Só avisa quando reconhece as duas placas, para não confundir nomes diferentes da mesma.
+    if let (Some(card), Some(best)) = (&last.card, pc.best_gpu())
+        && *card != best.name
+        && pc.gpus.iter().any(|gpu| gpu.name == *card)
+    {
+        advice.push(format!(
+            "Ele abriu na placa mais fraca, a {card}. Escolha a {} para ele nas configurações de elementos gráficos do Windows.",
+            best.name
+        ));
+    }
+    if had(Cause::Memory) {
+        advice.push("Feche o navegador e o que mais ocupa memória antes de jogar.".into());
+    }
+    if had(Cause::VideoMemory) {
+        advice.push("Baixe as texturas e a resolução no menu do jogo.".into());
+    }
+    if arcane && (had(Cause::Memory) || had(Cause::VideoMemory)) {
+        advice.push("Nos ajustes do ArcaneMP, deixe o detalhe da multidão no mínimo.".into());
+    }
+    if had(Cause::Card) {
+        advice.push("Volte a placa ao ajuste de fábrica, sem overclock.".into());
+        if arcane {
+            advice.push("Deixe a geração de quadros desligada no jogo.".into());
+        }
+    }
+    if advice.is_empty() {
+        advice.push(format!(
+            "Atualize o {game}. Se continuar, copie o relatório e mande para quem vai ajudar."
+        ));
+    }
+    Some(Part {
+        advice: Some(advice.join(" ")),
+        ..part("crashes", "Quedas do jogo", State::Bad, found)
+    })
 }
 
 /// Dias desde uma data fixa, pelo calendário comum.
@@ -359,7 +476,24 @@ fn memory(pc: &Pc, facts: &Facts) -> Part {
             stick.speed
         ));
     }
+    // Um jogo pesado passa de 16 GB sozinho: abaixo disto, ele fecha em vez de só ficar lento.
+    const ENOUGH: u64 = 32 * 1024;
+    let turned_off = facts.page_file == Some(PageFile::Off);
+    if turned_off {
+        found += " Memória virtual desligada.";
+    }
+    let limited = match facts.page_file {
+        Some(PageFile::UpTo(mb)) if pc.ram_mb + mb < ENOUGH => {
+            found += &format!(" Memória virtual limitada a {} GB.", mb.div_ceil(1024));
+            true
+        }
+        _ => false,
+    };
+    if turned_off || limited {
+        advice.insert(0, "Sem espaço na memória virtual, o jogo fecha quando a memória acaba. Procure \"desempenho\" no Windows, abra Ajustar a aparência e o desempenho, Avançado, Memória virtual, e marque Gerenciar automaticamente.".to_owned());
+    }
     let state = match (ram, advice.is_empty()) {
+        _ if turned_off => State::Bad,
         (0..8, _) => State::Bad,
         (_, false) => State::Improve,
         _ => State::Good,

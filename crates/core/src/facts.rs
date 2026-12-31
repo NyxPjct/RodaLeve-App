@@ -26,13 +26,16 @@ pub fn collect(pc: Option<&Pc>) -> Facts {
         heavy: windows_only::heavy_programs(),
         plugged_in: crate::system::plugged_in(),
         events: crate::events::recent(),
+        page_file: windows_only::page_file(),
+        // Quem sabe quais são os jogos completa.
+        crashes: Vec::new(),
     }
 }
 
 #[cfg(windows)]
 mod windows_only {
     use crate::{
-        exam::{Date, Disk, Driver, Screen},
+        exam::{Date, Disk, Driver, PageFile, Screen},
         process,
     };
     use std::{collections::HashMap, time::Duration};
@@ -235,6 +238,14 @@ mod windows_only {
         // SAFETY: a estrutura informa o próprio tamanho.
         unsafe { GlobalMemoryStatusEx(&mut memory) }.ok()?;
         Some(memory.dwMemoryLoad)
+    }
+
+    pub fn page_file() -> Option<PageFile> {
+        const MEMORY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+        let lines = windows_registry::LOCAL_MACHINE
+            .open(MEMORY)
+            .and_then(|key| key.get_multi_string("PagingFiles"));
+        lines.ok().map(|lines| PageFile::read(&lines))
     }
 
     /// Os três que mais ocupam memória, somando os processos de mesmo nome.
