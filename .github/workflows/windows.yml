@@ -6,8 +6,12 @@ permissions:
   contents: read
   actions: read
 jobs:
-  voz:
+  arcanemp:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        vez: [1, 2, 3]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -20,5 +24,5 @@ jobs:
           merge-multiple: true
           run-id: 52995127714
           github-token: ${{ github.token }}
-      - run: node app/teste-voz.mjs Smoth-RunVoice-Setup.exe som.exe
+      - run: node app/teste-arcanemp.mjs Smoth-RunVoice-Setup.exe 0.7.0
         shell: bash
