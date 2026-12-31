@@ -49,8 +49,25 @@ struct Record {
     files: Vec<FileRecord>,
 }
 
+impl Record {
+    /// O registro de cada arquivo de agora. `None`: o arquivo apareceu depois do modo leve.
+    fn matching<'a>(
+        &'a self,
+        files: &'a [SettingsFile],
+    ) -> impl Iterator<Item = Option<&'a FileRecord>> {
+        let mut shared = self.files.iter().filter(|file| file.account.is_empty());
+        files.iter().map(move |now| match now.account.as_str() {
+            "" => shared.next(),
+            account => self.files.iter().find(|file| file.account == account),
+        })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct FileRecord {
+    /// A conta dona do arquivo, como em [`SettingsFile::account`]. Uma pode aparecer ou sumir depois.
+    #[serde(default)]
+    account: String,
     /// Conteúdo antes do modo leve. `None`: o arquivo não existia.
     original: Option<Vec<u8>>,
     current: Change,
@@ -242,8 +259,12 @@ impl Light {
         let record: Option<Record> = serde_json::from_slice(&bytes)
             .inspect_err(|error| tracing::warn!("registro ilegível: {error}"))
             .ok();
+        let files = game.files(&self.folders);
+        let shared = files.iter().filter(|file| file.account.is_empty()).count();
         match record {
-            Some(record) if record.files.len() == game.files(&self.folders).len() => {
+            Some(record)
+                if record.files.iter().filter(|f| f.account.is_empty()).count() == shared =>
+            {
                 Ok(Some(record))
             }
             _ => Err(LightError::BrokenRecord(self.copies())),
@@ -300,7 +321,11 @@ impl Light {
         let Some(record) = self.record(game)? else {
             return Ok(false);
         };
-        for (file, settings) in record.files.iter().zip(game.files(&self.folders)) {
+        let files = game.files(&self.folders);
+        for (file, settings) in record.matching(&files).zip(&files) {
+            let Some(file) = file else {
+                return Ok(false);
+            };
             let items = &file.current.items;
             if items.is_empty() {
                 continue;
@@ -355,11 +380,13 @@ impl Light {
             .collect::<Result<Vec<_>>>()?;
         let originals: Vec<Option<Vec<u8>>> = match &known {
             Some(record) => record
-                .files
-                .iter()
+                .matching(&files)
                 .zip(&before)
                 .zip(&files)
-                .map(|((file, now), settings)| file.reverted(now.as_deref(), settings))
+                .map(|((file, now), settings)| match file {
+                    Some(file) => file.reverted(now.as_deref(), settings),
+                    None => now.clone(),
+                })
                 .collect(),
             None => before.clone(),
         };
@@ -436,28 +463,38 @@ impl Light {
         fs::create_dir_all(self.copies()).map_err(at(&self.copies()))?;
         for (file, original) in files.iter().zip(&originals) {
             let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            let owner = match file.account.as_str() {
+                "" => String::new(),
+                account => format!("{account}-"),
+            };
             put(
-                &self.copies().join(format!("{}-{name}", game.key())),
+                &self.copies().join(format!("{}-{owner}{name}", game.key())),
                 original.as_deref(),
             )?;
         }
-        let mut earlier = known
-            .map(|record| record.files)
-            .unwrap_or_default()
-            .into_iter();
+        let earlier: Vec<Option<Change>> = match &known {
+            Some(record) => record
+                .matching(&files)
+                .map(|file| Some(file?.current.clone()))
+                .collect(),
+            None => files.iter().map(|_| None).collect(),
+        };
         let record = Record {
             tune,
             files: originals
                 .into_iter()
                 .zip(texts)
                 .zip(items)
-                .map(|((original, text), items)| FileRecord {
+                .zip(earlier)
+                .zip(&files)
+                .map(|((((original, text), items), earlier), file)| FileRecord {
+                    account: file.account.clone(),
                     original,
                     current: Change {
                         content: text.to_bytes(),
                         items,
                     },
-                    earlier: earlier.next().map(|file| file.current),
+                    earlier,
                 })
                 .collect(),
         };
@@ -525,7 +562,10 @@ impl Light {
         for file in &files {
             check_writable(&file.path)?;
         }
-        for (file, settings) in record.files.iter().zip(&files) {
+        for (file, settings) in record.matching(&files).zip(&files) {
+            let Some(file) = file else {
+                continue;
+            };
             let now = read(&settings.path)?;
             let reverted = file.reverted(now.as_deref(), settings);
             if reverted != now {

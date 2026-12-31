@@ -93,18 +93,24 @@ fn unreal_settings(folders: &Folders, name: &str) -> PathBuf {
         )
 }
 
-/// Onde o Hogwarts Legacy guarda, além do `.ini`, outra cópia dos ajustes: uma por conta, e vale a da
-/// que jogou por último.
-fn saved_options(saved: &Path) -> PathBuf {
-    const NAME: &str = "SavedUserOptions.sav";
-    let accounts = saved.join("SaveGames");
-    let changed = |path: PathBuf| Some((fs::metadata(&path).ok()?.modified().ok()?, path));
-    fs::read_dir(&accounts)
+/// O Hogwarts Legacy guarda, além do `.ini`, outra cópia dos ajustes para cada conta que já jogou.
+fn saved_options(saved: &Path) -> Vec<SettingsFile> {
+    let mut copies: Vec<_> = fs::read_dir(saved.join("SaveGames"))
         .into_iter()
         .flatten()
-        .filter_map(|account| changed(account.ok()?.path().join(NAME)))
-        .max()
-        .map_or_else(|| accounts.join(NAME), |(_, path)| path)
+        .filter_map(|account| {
+            let account = account.ok()?;
+            let path = account.path().join("SavedUserOptions.sav");
+            path.is_file().then(|| SettingsFile {
+                path,
+                format: Format::Ini,
+                kind: Kind::Copy,
+                account: account.file_name().to_string_lossy().into_owned(),
+            })
+        })
+        .collect();
+    copies.sort_by(|a, b| a.account.cmp(&b.account));
+    copies
 }
 
 /// Jogos da Unreal já abertos neste PC, em ordem de nome.
@@ -160,7 +166,7 @@ pub struct Folders {
 pub enum Kind {
     /// O jogo cria este arquivo. Sem ele, o jogo nunca foi aberto.
     Main,
-    /// Outra cópia dos ajustes de [`Self::Main`], que o jogo também lê. Pode não existir.
+    /// Outra cópia dos ajustes de [`Self::Main`], que o jogo também lê. Só aparece quando existe.
     Copy,
     /// O jogo aceita este arquivo, mas não cria. O modo leve cria o arquivo e os itens dele.
     Extra,
@@ -171,6 +177,8 @@ pub struct SettingsFile {
     pub path: PathBuf,
     pub format: Format,
     pub kind: Kind,
+    /// De quem é, quando cada conta tem o seu. Vazio: vale para todas.
+    pub account: String,
 }
 
 impl SettingsFile {
@@ -338,39 +346,37 @@ impl GameId {
                 path,
                 format: Format::Gta,
                 kind: Kind::Main,
+                account: String::new(),
             }]
         };
-        // O jogo, a cópia dos ajustes quando ele usa, e o motor do jogo.
-        let phoenix = |saved: PathBuf, copy: Option<PathBuf>| {
-            let config = saved.join("Config/WindowsNoEditor");
+        let phoenix = |saved: &Path| {
             [
-                (Some(config.join("GameUserSettings.ini")), Kind::Main),
-                (Some(config.join("Engine.ini")), Kind::Extra),
-                (copy, Kind::Copy),
+                ("GameUserSettings.ini", Kind::Main),
+                ("Engine.ini", Kind::Extra),
             ]
-            .into_iter()
-            .filter_map(|(path, kind)| {
-                Some(SettingsFile {
-                    path: path?,
-                    format: Format::Ini,
-                    kind,
-                })
+            .map(|(name, kind)| SettingsFile {
+                path: saved.join("Config/WindowsNoEditor").join(name),
+                format: Format::Ini,
+                kind,
+                account: String::new(),
             })
-            .collect()
+            .into()
         };
         match self {
             Self::GtaV => gta(folders.documents.join("Rockstar Games/GTA V/settings.xml")),
             Self::FiveM => gta(folders.roaming.join("CitizenFX/gta5_settings.xml")),
-            Self::Hogwarts => phoenix(folders.local.join("Hogwarts Legacy/Saved"), None),
+            Self::Hogwarts => phoenix(&folders.local.join("Hogwarts Legacy/Saved")),
             Self::ArcaneMp => {
                 let saved = folders.local.join("Hogwarts Legacy/ArcaneMP/Saved");
-                let copy = saved_options(&saved);
-                phoenix(saved, Some(copy))
+                let mut files: Vec<_> = phoenix(&saved);
+                files.extend(saved_options(&saved));
+                files
             }
             Self::Unreal(name) => vec![SettingsFile {
                 path: unreal_settings(folders, name),
                 format: Format::Ini,
                 kind: Kind::Main,
+                account: String::new(),
             }],
         }
     }

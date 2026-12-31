@@ -815,3 +815,54 @@ fn a_heavy_second_copy_is_enough_to_change() {
         "0"
     );
 }
+
+/// Cada conta tem a própria cópia. O original de uma nunca pode ir parar na outra.
+#[test]
+fn every_account_gets_its_own_settings_back() {
+    let other = String::from_utf8(HOGWARTS.to_vec())
+        .unwrap()
+        .replace("sg.ShadowQuality=2", "sg.ShadowQuality=3");
+    assert_ne!(other.as_bytes(), HOGWARTS);
+    let shadows = |file: &Path| ini(file, "ScalabilityGroups", "sg.ShadowQuality").unwrap();
+
+    let pc = pc();
+    pc.arcanemp();
+    let first = pc.saved_options("111", &sav(HOGWARTS));
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    assert!(pc.light.holds(&arcanemp()).unwrap());
+
+    // Outra pessoa da casa joga pela primeira vez, e a cópia dela nasce pesada.
+    let second = pc.saved_options("222", &sav(other.as_bytes()));
+    assert!(!pc.light.holds(&arcanemp()).unwrap(), "falta a conta nova");
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    assert_eq!(
+        (shadows(&first), shadows(&second)),
+        ("0".into(), "0".into())
+    );
+    assert!(pc.light.holds(&arcanemp()).unwrap());
+
+    let kept = |account: &str| {
+        let name = format!("dados/originais/arcanemp-{account}-SavedUserOptions.sav");
+        fs::read(pc.dir.path().join(name)).unwrap()
+    };
+    assert_eq!(kept("111"), sav(HOGWARTS));
+    assert_eq!(kept("222"), sav(other.as_bytes()));
+
+    pc.light.undo(&arcanemp()).unwrap();
+    assert_eq!(fs::read(&first).unwrap(), sav(HOGWARTS));
+    assert_eq!(fs::read(&second).unwrap(), sav(other.as_bytes()));
+}
+
+#[test]
+fn an_account_that_was_deleted_is_not_brought_back() {
+    let pc = pc();
+    pc.arcanemp();
+    let first = pc.saved_options("111", &sav(HOGWARTS));
+    let second = pc.saved_options("222", &sav(HOGWARTS));
+    pc.light.apply(&arcanemp(), Level::Lightest, None).unwrap();
+    fs::remove_dir_all(first.parent().unwrap()).unwrap();
+    assert!(pc.light.holds(&arcanemp()).unwrap());
+    pc.light.undo(&arcanemp()).unwrap();
+    assert!(!first.exists());
+    assert_eq!(fs::read(&second).unwrap(), sav(HOGWARTS));
+}

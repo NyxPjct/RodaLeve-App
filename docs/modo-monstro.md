@@ -108,7 +108,8 @@ terminado em "launcher". Os ajustes dele também ficam em outra pasta. Agora ele
 
 - **As pessoas por perto são o que mais pesa.** Em uma medição publicada por outro projeto, com 100 pessoas, deixar os
   personagens mais simples levou de 39 para 57 quadros. O modo leve faz isso só no ArcaneMP.
-- **A segunda cópia dos ajustes** só muda se o formato for exatamente o conhecido. Ela nunca é apagada.
+- **A segunda cópia dos ajustes** só muda se o formato for exatamente o conhecido. Ela nunca é apagada. Cada conta do jogo tem a
+  sua, e cada uma volta ao que era dela.
 - **O tecido das roupas não é desligado**: isso derruba o jogo ao se teletransportar.
 - **Memória**: a mesma medição achou de 16,6 a 21 GB só do ArcaneMP. Com menos de 24 GB no PC, a página dele avisa.
 
