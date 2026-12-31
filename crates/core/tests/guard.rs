@@ -548,7 +548,7 @@ fn it_hardly_works_when_nothing_changes() {
     };
     home.front(30);
     home.ticks(1);
-    assert!(looks(50) <= 10, "sem jogo");
+    assert!(looks(50) <= 2, "sem jogo");
     home.front(GAME);
     home.ticks(1);
     assert!(looks(50) <= 11, "com o jogo na frente");
@@ -695,4 +695,38 @@ fn other_launchers_are_still_not_games() {
     home.front(70);
     home.ticks(10);
     assert!(home.playing().is_none());
+}
+
+/// Quase tudo o que gasta por trás já está aberto quando o jogo começa. Depois, basta conferir de vez
+/// em quando.
+#[test]
+fn a_long_game_is_hardly_looked_at() {
+    let home = home();
+    home.front(GAME);
+    home.ticks(60);
+    let before = home.windows.0.lock().unwrap().looks;
+    home.ticks(600);
+    let looks = home.windows.0.lock().unwrap().looks - before;
+    assert!((1..=20).contains(&looks), "{looks}");
+}
+
+/// É o que diz que a janela do RodaLeve já pode sair da memória.
+#[test]
+fn knows_how_long_the_game_has_been_in_front() {
+    let home = home();
+    let seconds = || home.guard.in_game_for();
+    home.front(30);
+    home.ticks(3);
+    assert_eq!(seconds(), None);
+    home.front(GAME);
+    home.ticks(1);
+    assert_eq!(seconds(), Some(0));
+    home.ticks(12);
+    assert_eq!(seconds(), Some(12));
+    home.front(30);
+    home.ticks(1);
+    assert_eq!(seconds(), None, "a pessoa saiu do jogo por um momento");
+    home.front(GAME);
+    home.ticks(3);
+    assert_eq!(seconds(), Some(2), "conta de novo");
 }

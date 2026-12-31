@@ -48,6 +48,11 @@ impl App {
         is_needed(&self.engine)
     }
 
+    /// Está medindo, baixando ou mudando algo que a tela espera?
+    pub fn is_busy(&self) -> bool {
+        self.tools.try_lock().is_err() || self.changing.try_lock().is_err()
+    }
+
     /// Solta tudo o que o vigia segura, e nada mais é segurado.
     pub fn close(&self) {
         self.engine.guard().close();

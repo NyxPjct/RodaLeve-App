@@ -161,8 +161,13 @@ const GAME_FOLDERS: &[&str] = &[
 ];
 /// Segundos em tela cheia antes de acreditar que é um jogo.
 const SURE: u32 = 3;
-/// De quantos em quantos segundos procura programas novos durante o jogo.
-const LOOK_AGAIN: u64 = 5;
+/// De quantos em quantos milissegundos procura programas novos enquanto o jogo começa, ou vê se ele
+/// fechou enquanto a pessoa está fora dele.
+const LOOK_AGAIN: u64 = 5_000;
+/// O mesmo com a partida andando ou sem jogo nenhum, quando quase nada muda.
+const LOOK_SELDOM: u64 = 30_000;
+/// Até quando o jogo está começando, em milissegundos.
+const STARTING: u64 = 60_000;
 /// Menos que isto não vale uma linha na lista.
 const SHOWN_RAM_MB: u64 = 100;
 
@@ -244,6 +249,8 @@ struct Session {
     game: Program,
     name: String,
     since: u64,
+    /// Desde quando está na frente.
+    front_since: u64,
     away: bool,
     looked: u64,
     held: BTreeSet<String>,
@@ -562,16 +569,21 @@ impl Guard {
         if let (Some(session), Some(front)) = (&state.session, front)
             && front.id == session.game.id
             && !session.away
-            && now < session.looked + LOOK_AGAIN * 1000
         {
-            return tick;
+            let starting = now < session.since + STARTING;
+            if now < session.looked + if starting { LOOK_AGAIN } else { LOOK_SELDOM } {
+                return tick;
+            }
         }
         if let (Some((seen, at)), Some(front)) = (state.settled, front)
             && seen == front
             && state.held.is_empty()
-            && now < at + LOOK_AGAIN * 1000
         {
-            return tick;
+            // Com um jogo aberto atrás, precisa saber logo quando ele fecha.
+            let open = state.session.is_some();
+            if now < at + if open { LOOK_AGAIN } else { LOOK_SELDOM } {
+                return tick;
+            }
         }
         state.settled = None;
         let Ok(programs) = self
@@ -613,6 +625,7 @@ impl Guard {
                     name: known(&game.name).map_or_else(|| short(&game.name), |g| g.name()),
                     game,
                     since: now,
+                    front_since: now,
                     away: true,
                     looked: now,
                     held: BTreeSet::new(),
@@ -620,8 +633,11 @@ impl Guard {
                 });
             }
             if let Some(session) = &mut state.session {
-                tick.changed |= session.away;
-                session.away = false;
+                if session.away {
+                    tick.changed = true;
+                    session.away = false;
+                    session.front_since = now;
+                }
                 session.looked = now;
             }
             let before = state.held.len();
@@ -803,6 +819,13 @@ impl Guard {
     /// Há um jogo aberto, na frente ou não?
     pub fn is_playing(&self) -> bool {
         self.lock().session.is_some()
+    }
+
+    /// Há quantos segundos o jogo está na frente. `None`: a pessoa está fazendo outra coisa.
+    pub fn in_game_for(&self) -> Option<u64> {
+        let state = self.lock();
+        let session = state.session.as_ref().filter(|session| !session.away)?;
+        Some(self.desk.now_ms().saturating_sub(session.front_since) / 1000)
     }
 
     pub fn is_auto_light(&self) -> bool {

@@ -30,6 +30,10 @@ const CHECK_LIGHT: u32 = 30;
 /// Depois que um jogo fecha, ele ainda grava os ajustes por um instante.
 const AFTER_CLOSING: u32 = 4;
 
+/// Quantos segundos com o jogo na frente até a janela sair da memória. Ela é uma página da web, então
+/// aberta atrás do jogo ela disputa memória e placa de vídeo com ele.
+const CLOSE_WINDOW: u64 = 10;
+
 /// De quantos em quantos segundos vê se fechou o jogo que tem um ajuste esperando.
 const CHECK_WAITING: u32 = 3;
 
@@ -78,6 +82,15 @@ fn show(app: &AppHandle) {
             tracing::error!("janela não abriu: {error}");
         }
     });
+}
+
+/// Tira a janela da memória. O vigia continua, e o ícone perto do relógio abre de novo.
+fn close_window(app: &AppHandle) {
+    for window in app.webview_windows().values() {
+        if let Err(error) = window.destroy() {
+            tracing::warn!("janela não fechou: {error}");
+        }
+    }
 }
 
 /// Ícone perto do relógio, para achar o RodaLeve com a janela fechada.
@@ -138,7 +151,16 @@ fn watch(app: AppHandle, engine: Arc<Engine>) {
                 }
                 if light_in == 0 {
                     light_in = CHECK_LIGHT;
-                    changed |= engine.keep_light();
+                    // Lê o disco, e com um jogo aberto não haveria o que mudar.
+                    if !engine.guard().is_playing() {
+                        changed |= engine.keep_light();
+                    }
+                }
+                let playing = engine.guard().in_game_for();
+                if playing.is_some_and(|seconds| seconds >= CLOSE_WINDOW)
+                    && !app.state::<App>().is_busy()
+                {
+                    close_window(&app);
                 }
                 changed
             }));
