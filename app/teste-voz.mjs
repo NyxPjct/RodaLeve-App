@@ -23,9 +23,9 @@ const main = (way) => {
   const line = som("lista").split(/\r?\n/).find((one) => one.startsWith(`${way} |`) && one.includes("principal true"));
   return line?.split(" | ")[1] ?? "nenhum";
 };
-/** O que um jogo ouviria no microfone virtual. */
-function heard(seconds = 5) {
-  const answer = som("grava", VIRTUAL, String(seconds), join(work, "jogo.f32"));
+/** O que um programa ouve em um microfone. Sem dizer qual, no virtual, como um jogo. */
+function heard(seconds = 5, microphone = VIRTUAL) {
+  const answer = som("grava", microphone, String(seconds), join(work, "jogo.f32"));
   const [, volume, tone, gap] = answer.match(/volume ([\d.]+) tom (\d+) buraco ([\d.]+)/) ?? [answer, 0, 0, 0];
   return { answer, volume: Number(volume), tone: Number(tone), gap: Number(gap) };
 }
@@ -56,6 +56,8 @@ async function fakeMicrophone() {
     Restart-Service AudioEndpointBuilder, AudioSrv -Force; Start-Service AudioSrv`);
   await until("o microfone de mentira aparecer", 30, () => som("lista").includes(MIC));
   som("principal", MIC);
+  // Ele não converte: com as pontas em velocidades diferentes, o próprio microfone mudaria o tom.
+  som("velocidade", "Hi-Fi Cable", "48000");
 }
 
 const goToVoice = () =>
@@ -90,6 +92,9 @@ await run(async () => {
 
   const mouth = spawn(tool, ["toca", MOUTH, String(VOICE), "600"], { stdio: "ignore" });
   try {
+    await sleep(1000);
+    const pure = heard(3, MIC);
+    check(Math.abs(pure.tone - VOICE) <= 2, `a voz de verdade: ${pure.answer}`);
     await until("ligar", 20, () => click("Ligar modificador"));
     await until("o microfone virtual virar o principal", 20, () => main("In") === VIRTUAL);
     say("ok: ligado, os jogos ouvem o microfone virtual");
@@ -129,7 +134,7 @@ await run(async () => {
       Add-Type 'using System; using System.Runtime.InteropServices; public class End {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string name);
         [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint how, uint ms, out IntPtr r); }'
-      $window = [End]::FindWindow('SmothRunVoiceFimDaSessao', $null); $r = [IntPtr]::Zero
+      $window = [End]::FindWindow('SmothRunVoiceFimDaSessao', 'Smoth RunVoice'); $r = [IntPtr]::Zero
       if ($window -eq [IntPtr]::Zero) { throw 'sem a janela do aviso' }
       [void][End]::SendMessageTimeout($window, 0x16, [IntPtr]1, [IntPtr]::Zero, 0, 5000, [ref]$r)`);
     check(main("In").startsWith(MIC), "ao desligar o PC, o microfone de verdade volta na hora");

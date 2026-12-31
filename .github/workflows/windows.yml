@@ -4,57 +4,21 @@ on:
     branches: ["teste/**"]
 permissions:
   contents: read
+  actions: read
 jobs:
   voz:
     runs-on: windows-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo build -p rodaleve-core --example som
-      - name: microfone de mentira
-        run: |
-          reg add HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone /v Value /t REG_SZ /d Allow /f
-          curl.exe -fsSL --retry 3 -o cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip
-          curl.exe -fsSL --retry 3 -o hifi.zip https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip
-          Expand-Archive hifi.zip hifi; Expand-Archive cable.zip cable
-          [IO.File]::WriteAllBytes("$pwd\c.cer", (Get-AuthenticodeSignature cable\vbaudio_cable64_win7.cat).SignerCertificate.Export('Cert')); certutil -addstore TrustedPublisher c.cer | Out-Null
-          $p = Start-Process hifi\HiFiCableAsioBridgeSetup.exe -ArgumentList '-i','-h' -PassThru; $null = $p.WaitForExit(40000); "saida $($p.ExitCode)"
-          Restart-Service AudioEndpointBuilder, AudioSrv -Force; Start-Service AudioSrv; Start-Sleep 3
-          target\debug\examples\som.exe lista
-      - name: mic puro
-        run: |
-          $som = "$pwd\target\debug\examples\som.exe"
-          $t = Start-Process $som -ArgumentList 'toca','"Hi-Fi Cable Input"','110','14' -PassThru -NoNewWindow; Start-Sleep 2
-          "antes:"; & $som grava 'Hi-Fi Cable Output' 5 a.f32; & $som grava 'Hi-Fi Cable Output' 3 a.f32
-          $t.WaitForExit()
-          & $som velocidade 'Hi-Fi Cable' 48000; & $som lista; Start-Sleep 1
-          $t = Start-Process $som -ArgumentList 'toca','"Hi-Fi Cable Input"','110','14' -PassThru -NoNewWindow; Start-Sleep 2
-          "depois:"; & $som grava 'Hi-Fi Cable Output' 5 a.f32; & $som grava 'Hi-Fi Cable Output' 3 a.f32
-          $t.WaitForExit()
-      - name: cabo
-        if: always()
-        run: |
-          $som = "$pwd\target\debug\examples\som.exe"
-          $p = Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-i','-h' -Verb RunAs -PassThru; $null = $p.WaitForExit(60000); "saida $($p.ExitCode)"
-          Start-Sleep 3; & $som lista
-          $t = Start-Process $som -ArgumentList 'toca','"CABLE Input"','110','9' -PassThru -NoNewWindow; Start-Sleep 2
-          "cabo puro:"; & $som grava 'CABLE Output' 5 a.f32; $t.WaitForExit()
-          & $som principal 'Hi-Fi Cable Output'
-          $t = Start-Process $som -ArgumentList 'toca','"Hi-Fi Cable Input"','110','50' -PassThru -NoNewWindow
-          foreach ($k in 'normal','deep','high') {
-            Remove-Item -Recurse -Force pasta -ErrorAction SilentlyContinue
-            $v = Start-Process $som -ArgumentList 'liga',$k,'12','pasta' -PassThru -NoNewWindow -RedirectStandardOutput "$k.txt" -RedirectStandardError "$k.err"
-            Start-Sleep 2
-            "$k :"; & $som grava 'CABLE Output' 3 "$k.f32"; & $som grava 'CABLE Output' 5 "$k.f32"
-            $v.WaitForExit(); Get-Content "$k.txt" | Select-Object -Last 1; Get-Content "$k.err"
-          }
-      - uses: actions/upload-artifact@v7
-        if: always()
+      - uses: actions/setup-node@v7
         with:
-          name: sons
-          path: "*.f32"
-          retention-days: 1
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{instalador,som}"
+          merge-multiple: true
+          run-id: 52995127714
+          github-token: ${{ github.token }}
+      - run: node app/teste-voz.mjs Smoth-RunVoice-Setup.exe som.exe
+        shell: bash
