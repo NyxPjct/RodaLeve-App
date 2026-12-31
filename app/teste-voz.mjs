@@ -134,7 +134,7 @@ await run(async () => {
       Add-Type 'using System; using System.Runtime.InteropServices; public class End {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string name);
         [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint how, uint ms, out IntPtr r); }'
-      $window = [End]::FindWindow('SmothRunVoiceFimDaSessao', $null); $r = [IntPtr]::Zero
+      $window = [End]::FindWindow('SmothRunVoiceFimDaSessao', 'Smoth RunVoice'); $r = [IntPtr]::Zero
       if ($window -eq [IntPtr]::Zero) { throw 'sem a janela do aviso' }
       [void][End]::SendMessageTimeout($window, 0x16, [IntPtr]1, [IntPtr]::Zero, 0, 5000, [ref]$r)`);
     check(main("In").startsWith(MIC), "ao desligar o PC, o microfone de verdade volta na hora");

@@ -187,7 +187,10 @@ await run(async () => {
     await until("a janela sair da memória outra vez", 40, () => footprint().window === 0);
     process.kill(playing);
     await until("o vigia perceber que o jogo fechou", 60, () => held().length === 0);
-    const { last } = JSON.parse(readFileSync(join(records, "vigia.json"), "utf8"));
+    // Primeiro ele solta os programas, e só depois anota a partida.
+    const last = await until("ele anotar a partida", 20, () =>
+      JSON.parse(readFileSync(join(records, "vigia.json"), "utf8")).last,
+    );
     check(last.name === "ArcaneMP" && last.held.includes("qbittorrent"), `última partida: ${last.name}`);
 
     execFileSync(program, ["--desfaz"]);
