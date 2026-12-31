@@ -263,7 +263,7 @@
       <li>
         No jogo e no Discord, deixe o microfone em “Padrão”. Se ele só mostrar uma lista, escolha “CABLE Output”.
       </li>
-      <li>A voz sai um pouquinho atrasada, menos de um décimo de segundo.</li>
+      <li>A voz mudada sai um pouquinho atrasada.</li>
       <li>Ao desligar ou fechar o programa, os jogos voltam para o seu microfone de verdade.</li>
     </ul>
   </section>

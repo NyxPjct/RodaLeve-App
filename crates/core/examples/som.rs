@@ -1,7 +1,8 @@
 //! Só para os testes: lista os aparelhos de som, toca um tom, grava, e liga o modificador de voz sem tela.
 //!
 //! `som lista` · `som toca <aparelho> <Hz> <segundos>` · `som grava <aparelho> <segundos> <arquivo.f32>` ·
-//! `som principal <aparelho>` · `som ouve <voz> <segundos>` · `som liga <voz> <segundos> <pasta>`
+//! `som principal <aparelho>` · `som velocidade <aparelho> <Hz>` · `som ouve <voz> <segundos>` ·
+//! `som liga <voz> <segundos> <pasta>`
 
 #[cfg(not(windows))]
 fn main() {
@@ -50,12 +51,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for device in audio.devices()? {
                 let role = |role| audio.current(device.way, role).ok().flatten();
                 println!(
-                    "{:?} | {} | cabo {} | principal {} | conversas {}",
+                    "{:?} | {} | cabo {} | principal {} | conversas {} | {} Hz",
                     device.way,
                     device.name,
                     device.cable,
                     role(Role::Everyday).as_ref() == Some(&device.id),
                     role(Role::Talk).as_ref() == Some(&device.id),
+                    raw::rate(&device.id)?,
                 );
             }
         }
@@ -72,6 +74,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let id = find(name, Way::In)?;
             for role in Role::ALL {
                 audio.set_default(&id, role)?;
+            }
+        }
+        ["velocidade", name, hz] => {
+            for way in [Way::In, Way::Out] {
+                if let Ok(id) = find(name, way) {
+                    raw::set_rate(&id, hz.parse()?)?;
+                }
             }
         }
         ["ouve", name, seconds] => {
@@ -106,7 +115,9 @@ fn measure(sound: &[f32]) -> String {
     let gap = sound.split(heard).map(<[f32]>::len).max().unwrap_or(0);
     // O atraso em que cada pedaço mais se parece com ele mesmo.
     let mut tones: Vec<usize> = sound
-        .chunks_exact(4_096)
+        .as_chunks::<4_096>()
+        .0
+        .iter()
         .filter_map(|part| {
             let alike = |lag: usize| -> f32 {
                 let (a, b) = (&part[..2_048], &part[lag..lag + 2_048]);
@@ -137,9 +148,9 @@ mod raw {
     use windows::{
         Win32::{
             Media::Audio::*,
-            System::Com::{CLSCTX_ALL, CoCreateInstance},
+            System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
         },
-        core::{HSTRING, Result},
+        core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, Result},
     };
 
     const RATE: u32 = 48_000;
@@ -162,6 +173,59 @@ mod raw {
                 .Activate(CLSCTX_ALL, None)?;
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 5_000_000, 0, &format, None)?;
             Ok(client)
+        }
+    }
+
+    /// Em quantas amostras por segundo o Windows usa o aparelho.
+    pub fn rate(id: &str) -> Result<u32> {
+        unsafe {
+            let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let client: IAudioClient = all
+                .GetDevice(&HSTRING::from(id))?
+                .Activate(CLSCTX_ALL, None)?;
+            let format = client.GetMixFormat()?;
+            let rate = (*format).nSamplesPerSec;
+            CoTaskMemFree(Some(format.cast()));
+            Ok(rate)
+        }
+    }
+
+    #[repr(C)]
+    struct Policy {
+        base: IUnknown_Vtbl,
+        before: [usize; 3],
+        set_format: unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            PCWSTR,
+            *const WAVEFORMATEX,
+            *const WAVEFORMATEX,
+        ) -> HRESULT,
+    }
+
+    /// O mesmo que a pessoa faz em Propriedades do aparelho, Avançado.
+    pub fn set_rate(id: &str, hz: u32) -> Result<()> {
+        let format = WAVEFORMATEX {
+            wFormatTag: 1,
+            nChannels: 2,
+            nSamplesPerSec: hz,
+            nAvgBytesPerSec: 4 * hz,
+            nBlockAlign: 4,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        let id = HSTRING::from(id);
+        unsafe {
+            let client: IUnknown = CoCreateInstance(
+                &GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9),
+                None,
+                CLSCTX_ALL,
+            )?;
+            let mut config = std::ptr::null_mut();
+            let kind = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+            client.query(&kind, &mut config).ok()?;
+            let config = IUnknown::from_raw(config);
+            let table = *config.as_raw().cast::<*const Policy>();
+            ((*table).set_format)(config.as_raw(), PCWSTR(id.as_ptr()), &format, &format).ok()
         }
     }
 
