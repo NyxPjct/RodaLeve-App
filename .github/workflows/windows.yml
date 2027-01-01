@@ -91,6 +91,7 @@ jobs:
 
   # Quem tem uma versão com o nome antigo e o Modo Monstro atualiza: sobra só o SmoothVoicer, e o Windows volta ao que era.
   vindo-da:
+    name: vindo da ${{ matrix.version }}
     needs: instalador
     runs-on: windows-latest
     timeout-minutes: 15

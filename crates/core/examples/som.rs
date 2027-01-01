@@ -131,7 +131,21 @@ fn measure(sound: &[f32]) -> String {
     };
     let sound = &sound[first..=last];
     let volume = (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).sqrt();
-    let gap = sound.split(heard).map(<[f32]>::len).max().unwrap_or(0);
+    // Onde cada silêncio começa e quanto dura, em milésimos de segundo.
+    let mut gaps = Vec::new();
+    let mut at = 0;
+    for gap in sound.split(heard) {
+        gaps.push((gap.len() as f32 / 48.0, at as f32 / 48.0));
+        at += gap.len() + 1;
+    }
+    gaps.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let gap = gaps.first().map_or(0.0, |gap| gap.0);
+    let all: Vec<String> = gaps
+        .iter()
+        .take_while(|gap| gap.0 > 2.0)
+        .take(8)
+        .map(|(long, at)| format!("{long:.1} em {at:.0}"))
+        .collect();
     // O atraso em que cada pedaço mais se parece com ele mesmo.
     let mut tones: Vec<usize> = sound
         .as_chunks::<4_096>()
@@ -151,9 +165,9 @@ fn measure(sound: &[f32]) -> String {
     tones.sort_unstable();
     let tone = tones.get(tones.len() / 2).map_or(0, |lag| RATE / lag);
     format!(
-        "segundos {:.1} volume {volume:.3} tom {tone} buraco {:.1}",
+        "segundos {:.1} volume {volume:.3} tom {tone} buraco {gap:.1} ({})",
         sound.len() as f32 / RATE as f32,
-        gap as f32 / 48.0
+        all.join(", ")
     )
 }
 
