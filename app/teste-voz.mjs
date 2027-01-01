@@ -4,7 +4,7 @@
 //   node teste-voz.mjs <instalador> <programa "som", de crates/core/examples>
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -138,15 +138,6 @@ await run(async () => {
       await sleep(1000);
       // A primeira gravação acorda o microfone. O que vale é o que vem depois.
       heard(3);
-      for (let i = 0; i < 3; i++) {
-        const out = openSync(join(work, "fonte.txt"), "w");
-        const source = spawn(tool, ["grava", MIC, "6", join(work, "fonte.f32")], { stdio: ["ignore", out, "ignore"] });
-        const done = new Promise((end) => source.on("exit", end));
-        const voice = heard(5).answer;
-        await done;
-        closeSync(out);
-        console.log(`BURACO ${name} | voz ${voice} | fonte ${readFileSync(join(work, "fonte.txt"), "utf8").trim()}`);
-      }
       const { answer, volume, tone } = heard();
       check(volume > 0.02 && tone >= lowest && tone <= highest, `voz "${name}": de ${VOICE} Hz para ${tone} (${answer})`);
     }
