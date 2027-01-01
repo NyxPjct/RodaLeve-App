@@ -1,5 +1,5 @@
 {
-  "name": "rodaleve-app",
+  "name": "smoothvoicer-app",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -24,7 +24,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@fontsource-variable/anybody": "6.0.2",
+    "@fontsource-variable/instrument-sans": "6.0.1",
     "@tauri-apps/api": "2.13"
   }
 }

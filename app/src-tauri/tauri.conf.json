@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Smoth RunVoice",
+  "productName": "SmoothVoicer",
   "identifier": "io.github.rodaleve",
   "build": {
     "beforeBuildCommand": "npm run build",
@@ -13,12 +13,13 @@
       {
         "label": "main",
         "create": false,
-        "title": "Smoth RunVoice",
-        "width": 1180,
-        "height": 720,
-        "minWidth": 760,
-        "minHeight": 520,
-        "backgroundColor": "#0b2e22"
+        "title": "SmoothVoicer",
+        "width": 1200,
+        "height": 780,
+        "minWidth": 900,
+        "minHeight": 600,
+        "theme": "Dark",
+        "backgroundColor": "#2b0716"
       }
     ],
     "security": {
@@ -28,7 +29,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "category": "Game",
+    "category": "Music",
     "license": "GPL-3.0-or-later",
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "windows": {

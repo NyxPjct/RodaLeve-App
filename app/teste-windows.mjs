@@ -1,5 +1,5 @@
-// Usa o Smoth RunVoice como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
-// "Atualizar agora", confere se a nova abriu sozinha, desfaz tudo e desinstala.
+// Usa o SmoothVoicer como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
+// "Atualizar agora", confere se a nova abriu sozinha com a mesma voz e desinstala.
 //
 //   node teste-windows.mjs <instalador velho> <instalador novo> <versão nova>
 //
@@ -11,15 +11,14 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  check, click, close, data, installed, open, powerPlan, program, readExam, run, running, say, shell, startsWithWindows,
-  text, turnOn, uninstall, until,
+  check, click, close, data, installed, onStage, open, pick, run, running, say, shell, text, uninstall, until,
 } from "./teste-apoio.mjs";
 
 const [oldInstaller, newInstaller, newVersion] = process.argv.slice(2);
 const PORT = 8971;
 const SITE = `http://127.0.0.1:${PORT}`;
 const REPO = process.env.GITHUB_REPOSITORY;
-const guard = join(data, "jogos", "vigia.json");
+const settings = () => JSON.parse(readFileSync(join(data, "voz.json"), "utf8"));
 
 /** Olha a janela por 20 segundos e diz quanto dela chegou a ficar branca, em %. */
 const whitest = () =>
@@ -56,7 +55,7 @@ const whitest = () =>
       $most = -1
       $clock = [Diagnostics.Stopwatch]::StartNew()
       while ($clock.Elapsed.TotalSeconds -lt 20) {
-        $window = (Get-Process SmothRunVoice -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
+        $window = (Get-Process SmoothVoicer -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle
         if ($window) { $most = [Math]::Max($most, [Look]::White($window)) }
         Start-Sleep -Milliseconds 300
       }
@@ -72,14 +71,14 @@ const server = createServer((request, response) => {
         body: "- Teste",
         assets: [
           {
-            name: "Smoth-RunVoice-Setup.exe",
-            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/Smoth-RunVoice-Setup.exe`,
+            name: "SmoothVoicer-Setup.exe",
+            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/SmoothVoicer-Setup.exe`,
             digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
           },
         ],
       }),
     );
-  } else if (request.url.endsWith("/Smoth-RunVoice-Setup.exe")) {
+  } else if (request.url.endsWith("/SmoothVoicer-Setup.exe")) {
     response.setHeader("content-length", installer.length);
     response.end(installer);
   } else {
@@ -92,7 +91,6 @@ await run(async () => {
   execFileSync(oldInstaller, ["/S"]);
   const before = installed();
   check(before !== newVersion, `a versão velha instalou (${before})`);
-  const plan = powerPlan();
 
   // Na primeira vez, o WebView2 ainda está se preparando e às vezes não responde ao teste.
   open();
@@ -104,32 +102,27 @@ await run(async () => {
   await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
   say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
-  check(old.length === 1, "um Smoth RunVoice aberto");
+  check(old.length === 1, "um SmoothVoicer aberto");
 
-  await turnOn();
-  check(powerPlan() === plan, "sem mudar o plano de energia");
-  check(startsWithWindows().includes("--vigia"), "ele abre com o Windows");
+  await until("o cartaz responder", 30, () => pick("Monstro"));
+  await until("a voz ir para o palco", 10, async () => (await onStage()) === "Monstro");
+  check(settings().voice === "monster", "a voz escolhida fica guardada");
   await until("o botão responder", 30, () => click("Atualizar agora"));
 
   await until("a versão nova ficar no lugar da velha", 120, () => installed() === newVersion);
-  const reopened = await until("o Smoth RunVoice abrir de novo", 60, () => running().find((id) => !old.includes(id)));
+  const reopened = await until("o SmoothVoicer abrir de novo", 60, () => running().find((id) => !old.includes(id)));
   say(`ok: atualizou para ${newVersion} e abriu de novo sozinho`);
   await sleep(5000);
   check(running().includes(reopened), "ele continua aberto depois de atualizar");
-  check(JSON.parse(readFileSync(guard, "utf8")).on, "o vigia continua ligado");
-  check(startsWithWindows().includes("--vigia"), "ele continua abrindo com o Windows");
 
   await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
+  check((await onStage()) === "Monstro", "a voz escolhida continua a mesma");
   // Aqui é o GitHub de verdade.
   await until("procurar de novo", 60, () => click("Procurar atualização"));
   const answer = await until("o GitHub responder", 60, async () =>
     (await text()).match(/Você já está na versão mais nova\.|Versão \S+ pronta|Não consegui procurar.*/)?.[0],
   );
   check(!answer.startsWith("Não"), `o GitHub de verdade respondeu: ${answer}`);
-  await readExam();
-
-  execFileSync(program, ["--desfaz"]);
-  check(!startsWithWindows(), "desfazer tirou o Smoth RunVoice da inicialização");
   await uninstall();
 });
 server.close();

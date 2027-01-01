@@ -44,14 +44,14 @@ pub fn on_end(then: impl Fn() + Send + 'static) {
                 let class = WNDCLASSW {
                     lpfnWndProc: Some(handle),
                     hInstance: module.into(),
-                    lpszClassName: w!("SmothRunVoiceFimDaSessao"),
+                    lpszClassName: w!("SmoothVoicerFimDaSessao"),
                     ..Default::default()
                 };
                 RegisterClassW(&class);
                 CreateWindowExW(
                     WINDOW_EX_STYLE(0),
                     class.lpszClassName,
-                    w!("Smoth RunVoice"),
+                    w!("SmoothVoicer"),
                     WS_POPUP,
                     0,
                     0,

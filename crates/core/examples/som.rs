@@ -2,7 +2,7 @@
 //!
 //! `som lista` · `som toca <aparelho> <Hz> <segundos>` · `som grava <aparelho> <segundos> <arquivo.f32>` ·
 //! `som principal <aparelho>` · `som velocidade <aparelho> <Hz>` · `som ouve <voz> <segundos>` ·
-//! `som liga <voz> <segundos> <pasta>`
+//! `som liga <voz> <segundos> <pasta>` · `som frase <voz> <segundos>`
 
 #[cfg(not(windows))]
 fn main() {
@@ -11,9 +11,9 @@ fn main() {
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use rodaleve_core::voice::{Audio, Kind, Role, Voice, Way, Windows};
+    use smoothvoicer_core::voice::{Audio, PhraseView, Role, Voice, Way, Windows};
     use std::{
-        path::PathBuf,
+        path::Path,
         thread::sleep,
         time::{Duration, Instant},
     };
@@ -31,7 +31,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or(format!("não achei {name}").into())
             as Result<String, Box<dyn std::error::Error>>
     };
-    let kind = |name: &str| serde_json::from_value::<Kind>(name.into());
     let run = |voice: &Voice, seconds: &str| -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(seconds.parse()?) {
@@ -39,7 +38,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let view = voice.view();
             println!(
                 "ligado {} no ar {} ouvindo {} volume {:.2} usando {:?} problema {:?}",
-                view.on, view.live, view.hearing, view.level, view.using, view.problem
+                view.on,
+                view.live,
+                view.hearing,
+                voice.level(),
+                view.using,
+                view.problem
             );
             sleep(Duration::from_millis(500));
         }
@@ -85,16 +89,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         ["ouve", name, seconds] => {
             let folder = std::env::temp_dir().join(format!("som-{}", std::process::id()));
-            let voice = Voice::new(Box::new(audio), folder);
-            voice.choose(kind(name)?, 0)?;
+            let voice = Voice::new(Box::new(audio), &folder);
+            voice.choose(name)?;
             voice.hear(true)?;
             run(&voice, seconds)?;
         }
         ["liga", name, seconds, folder] => {
-            let voice = Voice::new(Box::new(audio), PathBuf::from(folder));
-            voice.choose(kind(name)?, 0)?;
+            let voice = Voice::new(Box::new(audio), Path::new(folder));
+            voice.choose(name)?;
             voice.set_on(true)?;
             run(&voice, seconds)?;
+        }
+        ["frase", name, seconds] => {
+            let folder = std::env::temp_dir().join(format!("som-{}", std::process::id()));
+            let voice = Voice::new(Box::new(audio), &folder);
+            voice.choose(name)?;
+            voice.record()?;
+            sleep(Duration::from_secs(seconds.parse()?));
+            voice.stop();
+            println!("gravada: {:?}", voice.view().phrase);
+            voice.play()?;
+            let start = Instant::now();
+            while voice.view().phrase == PhraseView::Playing {
+                sleep(Duration::from_millis(50));
+            }
+            println!("tocou por {:.1} s", start.elapsed().as_secs_f32());
         }
         _ => return Err("não entendi".into()),
     }
@@ -112,7 +131,21 @@ fn measure(sound: &[f32]) -> String {
     };
     let sound = &sound[first..=last];
     let volume = (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).sqrt();
-    let gap = sound.split(heard).map(<[f32]>::len).max().unwrap_or(0);
+    // Onde cada silêncio começa e quanto dura, em milésimos de segundo.
+    let mut gaps = Vec::new();
+    let mut at = 0;
+    for gap in sound.split(heard) {
+        gaps.push((gap.len() as f32 / 48.0, at as f32 / 48.0));
+        at += gap.len() + 1;
+    }
+    gaps.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let gap = gaps.first().map_or(0.0, |gap| gap.0);
+    let all: Vec<String> = gaps
+        .iter()
+        .take_while(|gap| gap.0 > 2.0)
+        .take(8)
+        .map(|(long, at)| format!("{long:.1} em {at:.0}"))
+        .collect();
     // O atraso em que cada pedaço mais se parece com ele mesmo.
     let mut tones: Vec<usize> = sound
         .as_chunks::<4_096>()
@@ -132,9 +165,9 @@ fn measure(sound: &[f32]) -> String {
     tones.sort_unstable();
     let tone = tones.get(tones.len() / 2).map_or(0, |lag| RATE / lag);
     format!(
-        "segundos {:.1} volume {volume:.3} tom {tone} buraco {:.1}",
+        "segundos {:.1} volume {volume:.3} tom {tone} buraco {gap:.1} ({})",
         sound.len() as f32 / RATE as f32,
-        gap as f32 / 48.0
+        all.join(", ")
     )
 }
 

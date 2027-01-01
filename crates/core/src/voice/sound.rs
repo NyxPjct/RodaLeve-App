@@ -3,6 +3,11 @@
 //! A voz é cortada em pedaços de dois ciclos da garganta. Eles são colados de novo mais perto ou mais
 //! longe, o que muda o tom, e lidos mais rápido ou mais devagar, o que muda o timbre.
 
+use super::{
+    effects::{Effects, tremor},
+    parts::{Filter, Tape},
+};
+use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, f32::consts::TAU};
 
 /// Amostras por segundo.
@@ -21,6 +26,8 @@ const BREATH: f32 = 480.0;
 const THROATS: (f32, f32) = (0.7, 1.7);
 /// O maior pedaço que sai, do meio até a ponta.
 const REACH: i64 = (LONGEST as f32 / THROATS.0) as i64 + 1;
+/// Os limites do tom que sai, em Hz.
+const TONES: (f32, f32) = (38.0, 900.0);
 
 /// O tom é procurado em uma cópia com menos amostras, que custa bem menos.
 const SKIP: usize = 4;
@@ -30,183 +37,206 @@ const MEMORY: usize = 8_192;
 const SLOW_MEMORY: usize = MEMORY / SKIP;
 
 /// Abaixo disto não há voz, só o chiado do microfone.
-const SILENCE: f32 = 1e-6;
+pub(super) const SILENCE: f32 = 1e-6;
 
-/// Como a voz sai.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Como a voz sai. Sem outra explicação, cada número vai de 0, nada, a 1, tudo.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Sound {
-    /// Quantas vezes o tom sobe. Abaixo de 1, desce.
+    /// Quantos meios-tons a voz sobe. Abaixo de zero, desce.
     pub pitch: f32,
+    /// Leva o tom de costume da pessoa, seja qual for, para este, em Hz. A garganta vai junto.
+    pub aim: Option<f32>,
+    /// O quanto a fala sobe e desce: 0 é um tom só, 1 é como a pessoa fala, 2 exagera.
+    pub lively: f32,
+    /// Encaixa a fala nas notas de uma escala.
+    pub tune: bool,
+    /// O tom treme, em meios-tons.
+    pub tremor: f32,
     /// Acima de 1, uma garganta menor, como a de uma criança. Abaixo, maior.
     pub throat: f32,
-    /// A fala inteira em um tom só, em Hz.
-    pub one_tone: Option<f32>,
-    /// De 0 a 1.
-    pub radio: f32,
-    pub cave: f32,
+    /// Outra voz junto: uma oitava abaixo, e uma quinta acima.
+    pub below: f32,
+    pub above: f32,
     pub growl: f32,
+    /// Sopro. No máximo, só um sussurro.
+    pub whisper: f32,
+    /// Um robô falando no lugar da pessoa.
+    pub synth: f32,
+    /// Voz de extraterrestre, `ring_hz` vezes por segundo.
+    pub ring: f32,
+    pub ring_hz: f32,
+    /// Som de videogame antigo.
+    pub crush: f32,
+    /// Só passa o que está entre `low` e `high`, em Hz, estourando conforme `drive`.
+    pub radio: f32,
+    pub low: f32,
+    pub high: f32,
+    pub drive: f32,
+    /// Várias pessoas falando juntas.
+    pub crowd: f32,
+    /// A voz ondula até `wave` milissegundos, `wave_hz` vezes por segundo.
+    pub wave: f32,
+    pub wave_hz: f32,
+    /// O volume corta, `chop_hz` vezes por segundo.
+    pub chop: f32,
+    pub chop_hz: f32,
+    /// Mais ou menos grave e agudo, em dB.
+    pub warm: f32,
+    pub bright: f32,
+    /// O microfone parece mais perto da boca.
+    pub close: f32,
+    /// Dentro de uma lata.
+    pub metal: f32,
+    pub echo: f32,
+    pub echo_ms: f32,
+    /// O eco de um lugar fechado, e o tamanho dele.
+    pub room: f32,
+    pub size: f32,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 impl Sound {
+    /// A voz como ela é.
     pub const NONE: Self = Self {
-        pitch: 1.0,
+        pitch: 0.0,
+        aim: None,
+        lively: 1.0,
+        tune: false,
+        tremor: 0.0,
         throat: 1.0,
-        one_tone: None,
-        radio: 0.0,
-        cave: 0.0,
+        below: 0.0,
+        above: 0.0,
         growl: 0.0,
+        whisper: 0.0,
+        synth: 0.0,
+        ring: 0.0,
+        ring_hz: 60.0,
+        crush: 0.0,
+        radio: 0.0,
+        low: 420.0,
+        high: 2_900.0,
+        drive: 0.5,
+        crowd: 0.0,
+        wave: 0.0,
+        wave_hz: 4.0,
+        chop: 0.0,
+        chop_hz: 12.0,
+        warm: 0.0,
+        bright: 0.0,
+        close: 0.0,
+        metal: 0.0,
+        echo: 0.0,
+        echo_ms: 260.0,
+        room: 0.0,
+        size: 0.5,
     };
 
-    /// A voz passa como veio?
+    /// A mesma voz, com cada número dentro do que o som aguenta. Vale para o que veio da tela ou do disco.
+    pub fn tame(self) -> Self {
+        let keep = |x: f32, low: f32, high: f32| {
+            if x.is_finite() {
+                x.clamp(low, high)
+            } else {
+                low
+            }
+        };
+        let part = |x: f32| keep(x, 0.0, 1.0);
+        Self {
+            pitch: keep(self.pitch, -24.0, 24.0),
+            aim: self.aim.map(|hz| keep(hz, 60.0, 500.0)),
+            lively: keep(self.lively, 0.0, 2.0),
+            tune: self.tune,
+            tremor: keep(self.tremor, 0.0, 3.0),
+            throat: keep(self.throat, THROATS.0, THROATS.1),
+            below: part(self.below),
+            above: part(self.above),
+            growl: part(self.growl),
+            whisper: part(self.whisper),
+            synth: part(self.synth),
+            ring: part(self.ring),
+            ring_hz: keep(self.ring_hz, 1.0, 2_000.0),
+            crush: part(self.crush),
+            radio: part(self.radio),
+            low: keep(self.low, 20.0, 2_000.0),
+            high: keep(self.high, 300.0, 16_000.0),
+            drive: part(self.drive),
+            crowd: part(self.crowd),
+            wave: keep(self.wave, 0.0, 8.0),
+            wave_hz: keep(self.wave_hz, 0.1, 20.0),
+            chop: part(self.chop),
+            chop_hz: keep(self.chop_hz, 0.5, 40.0),
+            warm: keep(self.warm, -12.0, 12.0),
+            bright: keep(self.bright, -12.0, 12.0),
+            close: part(self.close),
+            metal: part(self.metal),
+            echo: part(self.echo),
+            echo_ms: keep(self.echo_ms, 20.0, 1_000.0),
+            room: part(self.room),
+            size: part(self.size),
+        }
+    }
+
+    /// O tom e a garganta ficam como vieram?
     fn is_plain(&self) -> bool {
-        self.pitch == 1.0 && self.throat == 1.0 && self.one_tone.is_none()
+        let same = Self::NONE;
+        self.pitch == same.pitch
+            && self.aim.is_none()
+            && self.lively == same.lively
+            && !self.tune
+            && self.tremor == same.tremor
+            && self.throat == same.throat
+            && self.below == same.below
+            && self.above == same.above
     }
 }
 
-/// As últimas amostras, achadas pelo número delas desde o começo.
-struct Tape(Vec<f32>);
-
-impl Tape {
-    fn new(length: usize) -> Self {
-        Self(vec![0.0; length])
-    }
-    fn at(&self, time: i64) -> f32 {
-        self.0[time as usize & (self.0.len() - 1)]
-    }
-    fn put(&mut self, time: i64, value: f32) {
-        let last = self.0.len() - 1;
-        self.0[time as usize & last] = value;
-    }
-    fn add(&mut self, time: i64, value: f32) {
-        let last = self.0.len() - 1;
-        self.0[time as usize & last] += value;
-    }
-    fn take(&mut self, time: i64) -> f32 {
-        let last = self.0.len() - 1;
-        std::mem::take(&mut self.0[time as usize & last])
-    }
-    /// Entre duas amostras.
-    fn between(&self, time: f64) -> f32 {
-        let before = time.floor();
-        let part = (time - before) as f32;
-        let (a, b) = (self.at(before as i64), self.at(before as i64 + 1));
-        a + (b - a) * part
-    }
-}
-
-/// Um filtro de segunda ordem.
+/// O tom em que a pessoa costuma falar.
 #[derive(Clone, Copy)]
-struct Filter {
-    b: [f32; 3],
-    a: [f32; 2],
-    state: [f32; 2],
+struct Usual {
+    /// Em oitavas, porque é assim que o ouvido mede.
+    octaves: f32,
+    /// Em quantos blocos com voz ele se apoia.
+    heard: f32,
 }
 
-impl Filter {
-    /// `high`: deixa passar só o que está acima de `hz`. Senão, só o que está abaixo.
-    fn new(hz: f32, high: bool) -> Self {
-        let turn = TAU * hz / RATE as f32;
-        let (cos, alpha) = (turn.cos(), turn.sin() / 2_f32.sqrt());
-        let scale = 1.0 / (1.0 + alpha);
-        let side = if high { 1.0 + cos } else { 1.0 - cos } / 2.0 * scale;
+impl Usual {
+    /// Ainda sem ouvir ninguém: entre um homem e uma mulher.
+    const GUESS: f32 = 150.0;
+
+    fn new(known: Option<f32>) -> Self {
         Self {
-            b: [side, if high { -2.0 } else { 2.0 } * side, side],
-            a: [-2.0 * cos * scale, (1.0 - alpha) * scale],
-            state: [0.0; 2],
+            octaves: known.unwrap_or(Self::GUESS).clamp(75.0, 500.0).log2(),
+            heard: if known.is_some() { 300.0 } else { 3.0 },
         }
     }
-    fn pass(&mut self, x: f32) -> f32 {
-        let y = self.b[0] * x + self.state[0];
-        self.state[0] = rest(self.b[1] * x - self.a[0] * y + self.state[1]);
-        self.state[1] = rest(self.b[2] * x - self.a[1] * y);
-        y
+    fn hear(&mut self, hz: f32) {
+        // Depois de uns segundos de fala, só uma mudança que dura muda o costume.
+        self.heard = (self.heard + 1.0).min(600.0);
+        self.octaves += (hz.log2() - self.octaves).clamp(-0.5, 0.5) / self.heard;
+    }
+    fn hz(&self) -> f32 {
+        self.octaves.exp2()
     }
 }
 
-/// Zera o que é pequeno demais. Números quase zero deixam o processador dezenas de vezes mais lento.
-fn rest(x: f32) -> f32 {
-    if x.abs() < 1e-12 { 0.0 } else { x }
-}
-
-/// Uma quantidade que muda aos poucos, para não estalar.
-#[derive(Clone, Copy)]
-struct Smooth {
-    now: f32,
-    wanted: f32,
-}
-
-impl Smooth {
-    fn new(value: f32) -> Self {
-        Self {
-            now: value,
-            wanted: value,
-        }
-    }
-    /// Uma amostra mais perto. Vai de 0 a 1 em 20 ms.
-    fn next(&mut self) -> f32 {
-        const STEP: f32 = 1.0 / (2 * BLOCK) as f32;
-        self.now += (self.wanted - self.now).clamp(-STEP, STEP);
-        self.now
-    }
-    fn is_off(&self) -> bool {
-        self.now == 0.0 && self.wanted == 0.0
-    }
-}
-
-/// Um eco curto que volta para si mesmo.
-struct Echo {
-    line: Vec<f32>,
-    at: usize,
-    dull: f32,
-}
-
-impl Echo {
-    fn new(length: usize) -> Self {
-        Self {
-            line: vec![0.0; length],
-            at: 0,
-            dull: 0.0,
-        }
-    }
-    fn step(&mut self, value: f32) {
-        self.line[self.at] = rest(value);
-        self.at = (self.at + 1) % self.line.len();
-    }
-    /// Cada volta sai mais fraca e mais abafada.
-    fn wall(&mut self, x: f32) -> f32 {
-        let y = self.line[self.at];
-        self.dull = rest(y + (self.dull - y) * 0.35);
-        self.step(x + self.dull * 0.82);
-        y
-    }
-    /// Espalha sem mudar a força.
-    fn spread(&mut self, x: f32) -> f32 {
-        let old = self.line[self.at];
-        let y = old - 0.5 * x;
-        self.step(x + 0.5 * y);
-        y
-    }
-}
-
-struct Cave {
-    walls: [Echo; 4],
-    spread: [Echo; 2],
-}
-
-impl Cave {
-    fn new() -> Self {
-        Self {
-            walls: [1_687, 1_931, 2_213, 2_477].map(Echo::new),
-            spread: [605, 211].map(Echo::new),
-        }
-    }
-    fn pass(&mut self, x: f32) -> f32 {
-        let mut y = self.walls.iter_mut().map(|wall| wall.wall(x)).sum::<f32>() * 0.25;
-        for spread in &mut self.spread {
-            y = spread.spread(y);
-        }
-        y
-    }
+/// A nota da escala mais perto de `hz`.
+fn note(hz: f32) -> f32 {
+    /// Os meios-tons de uma escala menor.
+    const SCALE: [f32; 8] = [0.0, 2.0, 3.0, 5.0, 7.0, 8.0, 10.0, 12.0];
+    let from_a = 12.0 * (hz / 110.0).log2();
+    let octave = (from_a / 12.0).floor() * 12.0;
+    let near = |a: &&f32, b: &&f32| {
+        let far = |note: f32| (from_a - octave - note).abs();
+        far(**a).total_cmp(&far(**b))
+    };
+    let best = SCALE.iter().min_by(near).copied().unwrap_or(0.0);
+    110.0 * ((octave + best) / 12.0).exp2()
 }
 
 /// O meio de um pedaço da voz.
@@ -218,6 +248,16 @@ struct Mark {
     voiced: bool,
 }
 
+/// Uma das vozes que saem juntas.
+#[derive(Clone, Copy)]
+struct Layer {
+    /// Em relação à voz principal: meios-tons e garganta.
+    pitch: f32,
+    throat: f32,
+    /// O meio do próximo pedaço que sai.
+    next: f64,
+}
+
 pub struct Changer {
     sound: Sound,
     /// Quantas amostras já entraram.
@@ -227,117 +267,135 @@ pub struct Changer {
     smooth: [Filter; 2],
     /// O ciclo da voz em cada bloco, do mais velho para o mais novo.
     cycles: VecDeque<(i64, Option<f32>)>,
+    usual: Usual,
     marks: VecDeque<Mark>,
     out: Tape,
-    /// O meio do próximo pedaço que sai.
-    next: f64,
-    plain: Smooth,
-    radio: Smooth,
-    cave: Smooth,
-    growl: Smooth,
-    band: [Filter; 3],
-    echo: Cave,
-    /// Em que ponto está o tremor do rosnado, de 0 a 1.
-    shake: f32,
+    /// A principal, a de baixo e a de cima.
+    layers: [Layer; 3],
+    /// Quanto da voz passa sem mudar o tom, de 0 a 1.
+    plain: f32,
+    effects: Effects,
+    /// Há quantas amostras esta voz entrou.
+    age: usize,
+    /// As vozes de antes, com o eco que ainda sobra nelas, e há quantas amostras saíram.
+    leaving: VecDeque<(Effects, usize)>,
     /// Há quantos blocos só entra silêncio.
     quiet: usize,
 }
 
+/// Quanto dura a passagem de uma voz para outra, em amostras.
+const FADE: usize = 3 * BLOCK;
+/// Por quanto tempo o eco da voz de antes ainda soa.
+const TAIL: usize = 120 * BLOCK;
+
 impl Changer {
-    pub fn new(sound: Sound) -> Self {
-        let mut changer = Self {
+    /// `usual`: o tom de costume da pessoa, em Hz, se já se sabe.
+    pub fn new(sound: Sound, usual: Option<f32>) -> Self {
+        let sound = sound.tame();
+        let layer = |pitch, throat| Layer {
+            pitch,
+            throat,
+            next: REACH as f64,
+        };
+        Self {
             sound,
             time: 0,
             input: Tape::new(MEMORY),
             slow: Tape::new(SLOW_MEMORY),
-            smooth: [Filter::new(900.0, false); 2],
+            smooth: [Filter::low(900.0); 2],
             cycles: VecDeque::new(),
+            usual: Usual::new(usual),
             marks: VecDeque::from([Mark {
                 at: 0.0,
                 cycle: BREATH,
                 voiced: false,
             }]),
             out: Tape::new(MEMORY),
-            next: REACH as f64,
-            plain: Smooth::new(0.0),
-            radio: Smooth::new(0.0),
-            cave: Smooth::new(0.0),
-            growl: Smooth::new(0.0),
-            band: [
-                Filter::new(420.0, true),
-                Filter::new(420.0, true),
-                Filter::new(2_900.0, false),
-            ],
-            echo: Cave::new(),
-            shake: 0.0,
+            layers: [layer(0.0, 1.0), layer(-12.0, 0.88), layer(7.0, 1.06)],
+            plain: f32::from(u8::from(sound.is_plain())),
+            effects: Effects::new(&sound),
+            age: FADE,
+            leaving: VecDeque::new(),
             quiet: 0,
-        };
-        changer.set(sound);
-        for part in [
-            &mut changer.plain,
-            &mut changer.radio,
-            &mut changer.cave,
-            &mut changer.growl,
-        ] {
-            part.now = part.wanted;
         }
-        changer
+    }
+
+    /// O tom em que a pessoa costuma falar, em Hz. `None`: ainda falou pouco.
+    pub fn usual(&self) -> Option<f32> {
+        (self.usual.heard > 50.0).then(|| self.usual.hz())
     }
 
     /// Troca de voz, sem estalar.
     pub fn set(&mut self, sound: Sound) {
-        self.sound = Sound {
-            pitch: sound.pitch.clamp(0.3, 3.0),
-            throat: sound.throat.clamp(THROATS.0, THROATS.1),
-            ..sound
-        };
-        // O que ficou guardado da última vez não pode voltar.
-        if self.cave.is_off() {
-            self.echo = Cave::new();
+        let sound = sound.tame();
+        if sound == self.sound {
+            return;
         }
-        if self.radio.is_off() {
-            self.band
-                .iter_mut()
-                .for_each(|filter| filter.state = [0.0; 2]);
+        self.sound = sound;
+        let before = std::mem::replace(&mut self.effects, Effects::new(&sound));
+        self.leaving.push_back((before, 0));
+        // Trocando muito depressa, as mais velhas já quase não se ouvem.
+        if self.leaving.len() > 3 {
+            self.leaving.pop_front();
         }
-        self.plain.wanted = f32::from(u8::from(sound.is_plain()));
-        self.radio.wanted = sound.radio;
-        self.cave.wanted = sound.cave;
-        self.growl.wanted = sound.growl;
+        self.age = 0;
     }
 
     /// Muda um bloco no lugar.
     pub fn process(&mut self, block: &mut [f32; BLOCK]) {
         self.listen(block);
-        // O eco da caverna ainda dura uns segundos depois da fala.
+        self.time += BLOCK as i64;
+        // O eco de uma catedral ainda dura uns segundos depois da fala.
         if self.quiet > 500 {
             block.fill(0.0);
-            self.time += BLOCK as i64;
             self.skip();
             return;
         }
-        self.time += BLOCK as i64;
         let cycle = self.find_cycle();
+        if let Some(cycle) = cycle {
+            self.usual.hear(RATE as f32 / cycle);
+        }
         let middle = self.time - (SLOW_WINDOW * SKIP / 2) as i64;
         self.cycles.push_back((middle, cycle));
         self.follow();
         self.paste();
+        const STEP: f32 = 1.0 / FADE as f32;
+        let plain = f32::from(u8::from(self.sound.is_plain()));
         for (i, x) in block.iter_mut().enumerate() {
             let now = self.time - (BLOCK - i) as i64;
             let changed = self.out.take(now);
-            let plain = self.plain.next();
+            self.plain += (plain - self.plain).clamp(-STEP, STEP);
             let same = self.input.at(now - DELAY as i64);
-            *x = self.effects(changed + (same - changed) * plain);
+            let voice = changed + (same - changed) * self.plain;
+            // Quem muda aos poucos é o que entra em cada uma, para um eco não começar nem acabar de repente.
+            let part = (self.age as f32 * STEP).min(1.0);
+            self.age += 1;
+            *x = self.effects.pass(voice * part, same * part);
+            for (before, age) in &mut self.leaving {
+                let part = (1.0 - *age as f32 * STEP).max(0.0);
+                let fading = 1.0 - *age as f32 / TAIL as f32;
+                *x += before.pass(voice * part, same * part) * fading;
+                *age += 1;
+            }
         }
+        self.leaving.retain(|(_, age)| *age < TAIL);
+        // Somadas na troca, duas vozes podem passar do limite.
+        block.iter_mut().for_each(|x| *x = x.clamp(-1.0, 1.0));
         // Quem ficou para trás não é mais usado.
         while self.cycles.len() > 8 {
             self.cycles.pop_front();
         }
     }
 
-    /// Depois de um silêncio longo, continua de onde o tempo está.
+    /// Depois de um silêncio longo, continua de onde o tempo está, sem o eco de antes.
     fn skip(&mut self) {
-        self.next = (self.time + REACH) as f64;
+        for layer in &mut self.layers {
+            layer.next = (self.time + REACH) as f64;
+        }
+        if self.quiet == 501 {
+            self.effects = Effects::new(&self.sound);
+            self.leaving.clear();
+        }
         self.marks.clear();
         self.marks.push_back(Mark {
             at: (self.time - DELAY as i64) as f64,
@@ -482,60 +540,69 @@ impl Changer {
         (lag as f32 + shift.clamp(-0.5, 0.5)) * SKIP as f32
     }
 
-    /// Cola os pedaços que começam antes do fim deste bloco.
-    fn paste(&mut self) {
-        while self.next - (REACH as f64) < self.time as f64 {
-            let wanted = self.next - DELAY as f64;
-            while self.marks.len() > 1
-                && (self.marks[1].at - wanted).abs() <= (self.marks[0].at - wanted).abs()
-            {
-                self.marks.pop_front();
-            }
-            let mark = self.marks[0];
-            let apart = match self.sound.one_tone {
-                _ if !mark.voiced => mark.cycle,
-                Some(hz) => RATE as f32 / hz,
-                None => mark.cycle / self.sound.pitch,
-            };
-            let reach = mark.cycle / self.sound.throat;
-            // Mais pedaços por segundo sairiam mais alto.
-            let force = (apart / reach).sqrt();
-            let first = (self.next - f64::from(reach)).ceil() as i64;
-            let last = (self.next + f64::from(reach)).floor() as i64;
-            for time in first..=last {
-                let far = (time as f64 - self.next) as f32;
-                let window = 0.5 + 0.5 * (TAU / 2.0 * far / reach).cos();
-                let read = mark.at + f64::from(far * self.sound.throat);
-                self.out
-                    .add(time, force * window * self.input.between(read));
-            }
-            self.next += f64::from(apart);
+    /// O tom em que um pedaço sai, em Hz, e a garganta dele.
+    fn wanted(&self, hz: f32, layer: &Layer) -> (f32, f32) {
+        let sound = &self.sound;
+        let usual = self.usual.hz();
+        let up = ((sound.pitch + layer.pitch) / 12.0).exp2();
+        // `lively` estica ou aperta as subidas e descidas em volta do costume.
+        let bend = (hz / usual).powf(sound.lively - 1.0);
+        let moved = sound.aim.map_or(1.0, |aim| aim / usual);
+        let mut tone = hz * bend * moved * up;
+        if sound.tune {
+            tone = note(tone);
         }
+        if sound.tremor > 0.0 {
+            tone *= (sound.tremor / 12.0 * tremor(layer.next)).exp2();
+        }
+        // Quem fala mais fino também tem a garganta menor.
+        let throat = sound.throat * layer.throat * moved.powf(0.27);
+        (
+            tone.clamp(TONES.0, TONES.1),
+            throat.clamp(THROATS.0, THROATS.1),
+        )
     }
 
-    fn effects(&mut self, x: f32) -> f32 {
-        let mut y = x;
-        let growl = self.growl.next();
-        if growl > 0.0 {
-            self.shake = (self.shake + 41.0 / RATE as f32).fract();
-            let shaken = y * (1.0 - 0.45 * (0.5 - 0.5 * (TAU * self.shake).cos()));
-            let rough = (3.0 * shaken).tanh() * 0.55;
-            y += (rough - y) * growl;
+    /// Cola os pedaços que começam antes do fim deste bloco.
+    fn paste(&mut self) {
+        let loud = [1.0, self.sound.below, self.sound.above];
+        let all = loud.iter().map(|x| x * x).sum::<f32>().sqrt();
+        for (i, loud) in loud.into_iter().enumerate() {
+            let mut layer = self.layers[i];
+            if loud == 0.0 {
+                layer.next = (self.time + REACH) as f64;
+            }
+            while layer.next - (REACH as f64) < self.time as f64 {
+                let wanted = layer.next - DELAY as f64;
+                let far = |mark: &Mark| (mark.at - wanted).abs();
+                let near = self.marks.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+                let Some(&mark) = near else { break };
+                let (tone, throat) = self.wanted(RATE as f32 / mark.cycle, &layer);
+                let apart = if mark.voiced {
+                    RATE as f32 / tone
+                } else {
+                    mark.cycle
+                };
+                let reach = mark.cycle / throat;
+                // Mais pedaços por segundo sairiam mais alto.
+                let force = (apart / reach).sqrt() * loud / all;
+                let first = (layer.next - f64::from(reach)).ceil() as i64;
+                let last = (layer.next + f64::from(reach)).floor() as i64;
+                for time in first..=last {
+                    let far = (time as f64 - layer.next) as f32;
+                    let window = 0.5 + 0.5 * (TAU / 2.0 * far / reach).cos();
+                    let read = mark.at + f64::from(far * throat);
+                    self.out
+                        .add(time, force * window * self.input.between(read));
+                }
+                layer.next += f64::from(apart);
+            }
+            self.layers[i] = layer;
         }
-        let radio = self.radio.next();
-        if radio > 0.0 {
-            let thin = self.band.iter_mut().fold(y, |x, filter| filter.pass(x));
-            y += ((5.0 * thin).tanh() * 0.32 - y) * radio;
+        // Ninguém mais volta para pedaços tão velhos.
+        let old = (self.time - DELAY as i64 - 2 * LONGEST as i64) as f64;
+        while self.marks.len() > 1 && self.marks[1].at < old {
+            self.marks.pop_front();
         }
-        let cave = self.cave.next();
-        if !self.cave.is_off() {
-            y = y * (1.0 - 0.3 * cave) + self.echo.pass(y * cave) * cave;
-        }
-        // Perto do máximo, achata aos poucos em vez de estourar.
-        let size = y.abs();
-        if size > 0.8 {
-            y = (0.8 + 0.2 * ((size - 0.8) / 0.2).tanh()).copysign(y);
-        }
-        if y.abs() < SILENCE { 0.0 } else { y }
     }
 }

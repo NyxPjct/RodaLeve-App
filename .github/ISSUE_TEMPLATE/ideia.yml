@@ -1,5 +1,5 @@
 name: Tenho uma ideia
-description: Um jogo novo, um ajuste ou algo que falta
+description: Uma voz nova, um ajuste ou algo que falta
 labels: [enhancement]
 body:
   - type: textarea

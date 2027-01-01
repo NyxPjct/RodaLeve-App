@@ -1,14 +1,14 @@
 //! Atualização por dentro do app, com um GitHub de mentira.
 
-use rodaleve_core::update::{self, Source, UpdateError};
 use serde_json::json;
+use smoothvoicer_core::update::{self, Source, UpdateError};
 use std::fs;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{header, method, path},
 };
 
-const REPO: &str = "alguem/rodaleve";
+const REPO: &str = "alguem/voz";
 const INSTALLER: &[u8] = b"instalador novo";
 /// SHA-256 de `INSTALLER`.
 const HASH: &str = "sha256:";
@@ -37,7 +37,7 @@ impl Hub {
     }
     fn file(&self, tag: &str) -> String {
         format!(
-            "{}/{REPO}/releases/download/{tag}/Smoth-RunVoice-Setup.exe",
+            "{}/{REPO}/releases/download/{tag}/SmoothVoicer-Setup.exe",
             self.server.uri()
         )
     }
@@ -48,7 +48,7 @@ impl Hub {
             "assets": [
                 { "name": "codigo.zip", "size": 1, "browser_download_url": "x", "digest": null },
                 {
-                    "name": "Smoth-RunVoice-Setup.exe",
+                    "name": "SmoothVoicer-Setup.exe",
                     "size": INSTALLER.len(),
                     "browser_download_url": self.file(tag),
                     "digest": digest(),
@@ -59,7 +59,7 @@ impl Hub {
     async fn answer(&self, status: u16, body: serde_json::Value) {
         Mock::given(method("GET"))
             // O GitHub recusa pedidos sem nome.
-            .and(header("user-agent", "SmothRunVoice"))
+            .and(header("user-agent", "SmoothVoicer"))
             .and(path(format!("/repos/{REPO}/releases/latest")))
             .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(&self.server)
@@ -68,7 +68,7 @@ impl Hub {
     async fn serve(&self, tag: &str, body: &[u8]) {
         Mock::given(method("GET"))
             .and(path(format!(
-                "/{REPO}/releases/download/{tag}/Smoth-RunVoice-Setup.exe"
+                "/{REPO}/releases/download/{tag}/SmoothVoicer-Setup.exe"
             )))
             .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
             .mount(&self.server)

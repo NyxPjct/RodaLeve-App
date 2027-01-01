@@ -1,4 +1,4 @@
-//! Procura, no GitHub, uma versão nova do próprio Smoth RunVoice e baixa o instalador dela.
+//! Procura, no GitHub, uma versão nova do próprio SmoothVoicer e baixa o instalador dela.
 
 use crate::download::{self, DownloadError, Package};
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ struct Asset {
 }
 
 /// Nome do instalador em cada versão publicada.
-const INSTALLER: &str = "Smoth-RunVoice-Setup.exe";
+const INSTALLER: &str = "SmoothVoicer-Setup.exe";
 
 impl Source {
     /// `api` e `site` são os endereços do GitHub.
@@ -80,7 +80,7 @@ fn number(version: &str) -> Option<[u32; 3]> {
 pub async fn newer(source: &Source, current: &str) -> Result<Option<News>, UpdateError> {
     let response = download::http_client()
         // O GitHub recusa pedidos sem nome.
-        .user_agent("SmothRunVoice")
+        .user_agent("SmoothVoicer")
         .build()?
         .get(&source.latest)
         .send()

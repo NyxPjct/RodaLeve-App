@@ -1,8 +1,8 @@
 //! O modificador de voz em um Windows de mentira: o microfone da pessoa tem que voltar sempre.
 
-use rodaleve_core::voice::{
-    Audio, Device, Kind, Role, Route, Stream, Voice, VoiceError, VoiceView, Way, rescue,
-    sound::Sound,
+use smoothvoicer_core::voice::{
+    Audio, Device, Kind, Mine, Mix, NEXT, PhraseView, Recording, Role, Route, Stream, TOGGLE,
+    Voice, VoiceError, VoiceView, Way, id_of, rescue, sound::Sound,
 };
 use std::{
     io,
@@ -19,13 +19,19 @@ struct World {
     /// Um jogo está gravando do microfone virtual.
     heard: bool,
     /// O que está tocando agora.
-    playing: Option<(Route, Sound)>,
+    playing: Option<(Route, Mix)>,
     opened: usize,
     refuse: bool,
     broken: bool,
     now: u64,
     /// O programa abre com o Windows por causa da voz.
     starts: bool,
+    /// O que o microfone ouviu, quando a pessoa grava uma frase.
+    said: Vec<f32>,
+    /// A gravação em curso chegou ao tempo máximo.
+    full: bool,
+    /// A frase que está tocando, e em que voz.
+    phrase: Option<(usize, Mix)>,
 }
 
 #[derive(Clone)]
@@ -71,9 +77,9 @@ impl Fake {
 
 struct Playing(Fake);
 impl Stream for Playing {
-    fn set(&self, sound: Sound) {
+    fn set(&self, mix: Mix) {
         if let Some((_, now)) = &mut self.0.world().playing {
-            *now = sound;
+            *now = mix;
         }
     }
     fn level(&self) -> f32 {
@@ -86,6 +92,40 @@ impl Stream for Playing {
 impl Drop for Playing {
     fn drop(&mut self) {
         self.0.world().playing = None;
+    }
+}
+
+/// Uma frase gravada tocando.
+struct Again(Fake);
+impl Stream for Again {
+    fn set(&self, mix: Mix) {
+        if let Some((_, now)) = &mut self.0.world().phrase {
+            *now = mix;
+        }
+    }
+    fn level(&self) -> f32 {
+        0.25
+    }
+    fn is_alive(&self) -> bool {
+        self.0.world().phrase.is_some()
+    }
+}
+impl Drop for Again {
+    fn drop(&mut self) {
+        self.0.world().phrase = None;
+    }
+}
+
+struct Taping(Fake);
+impl Recording for Taping {
+    fn level(&self) -> f32 {
+        0.75
+    }
+    fn is_alive(&self) -> bool {
+        !self.0.world().full
+    }
+    fn finish(self: Box<Self>) -> Vec<f32> {
+        self.0.world().said.clone()
     }
 }
 
@@ -121,10 +161,21 @@ impl Audio for Fake {
         assert_eq!(id, CABLE.1);
         Ok(self.world().heard)
     }
-    fn open(&self, route: &Route, sound: Sound) -> io::Result<Box<dyn Stream>> {
+    fn record(&self, mic: &str, _: usize) -> io::Result<Box<dyn Recording>> {
+        assert_eq!(mic, "interno");
+        self.world().full = false;
+        Ok(Box::new(Taping(self.clone())))
+    }
+    fn play(&self, speaker: &str, phrase: Arc<[f32]>, mix: Mix) -> io::Result<Box<dyn Stream>> {
+        assert_eq!(speaker, "caixa");
+        assert!(self.world().phrase.is_none(), "uma por vez");
+        self.world().phrase = Some((phrase.len(), mix));
+        Ok(Box::new(Again(self.clone())))
+    }
+    fn open(&self, route: &Route, mix: Mix) -> io::Result<Box<dyn Stream>> {
         let mut world = self.world();
         assert!(world.playing.is_none(), "um por vez");
-        world.playing = Some((route.clone(), sound));
+        world.playing = Some((route.clone(), mix));
         world.opened += 1;
         world.broken = false;
         Ok(Box::new(Playing(self.clone())))
@@ -162,7 +213,7 @@ fn pc(cable: bool) -> Fake {
 }
 
 fn voice(fake: &Fake, dir: &Path) -> Voice {
-    Voice::new(Box::new(fake.clone()), dir.to_owned())
+    Voice::new(Box::new(fake.clone()), dir)
 }
 
 const ORIGINAL: [&str; 2] = ["interno", "mesa"];
@@ -231,12 +282,241 @@ fn a_new_voice_gets_in_without_reopening() {
     voice.set_on(true).unwrap();
     fake.world().heard = true;
     fake.wait(&voice, 500);
-    voice.choose(Kind::Robot, 3).unwrap();
-    let sound = fake.world().playing.as_ref().unwrap().1;
-    assert_eq!(sound, Kind::Robot.sound(3.0));
+    voice.choose("robot").unwrap();
+    assert_eq!(heard(&fake), Kind::Robot.sound());
+    voice.set_tone(3).unwrap();
+    let higher = Sound {
+        pitch: Kind::Robot.sound().pitch + 3.0,
+        ..Kind::Robot.sound()
+    };
+    assert_eq!(heard(&fake), higher);
+    assert!(fake.world().playing.as_ref().unwrap().1.clean);
+    voice.set_clean(false).unwrap();
+    assert!(!fake.world().playing.as_ref().unwrap().1.clean);
     assert_eq!(fake.world().opened, 1);
-    voice.choose(Kind::Robot, 99).unwrap();
+    voice.set_tone(99).unwrap();
     assert_eq!(voice.view().tone, 12, "o ajuste fino tem limite");
+    voice.choose("uma que não existe").unwrap();
+    assert_eq!(voice.view().voice, "robot");
+}
+
+/// A voz que está saindo agora.
+fn heard(fake: &Fake) -> Sound {
+    fake.world().playing.as_ref().unwrap().1.sound
+}
+
+/// O ajuste fino é de cada voz: o que fica bom em uma não serve para outra.
+#[test]
+fn each_voice_remembers_its_own_tone() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = pc(false);
+    let one = voice(&fake, dir.path());
+    for (id, tone) in [("sexy-man", -2), ("soft-woman", 1), ("kid", 0)] {
+        one.choose(id).unwrap();
+        one.set_tone(tone).unwrap();
+    }
+    let two = voice(&fake, dir.path());
+    for (id, tone) in [("sexy-man", -2), ("soft-woman", 1), ("kid", 0)] {
+        two.choose(id).unwrap();
+        assert_eq!(two.view().tone, tone, "{id}");
+    }
+}
+
+#[test]
+fn the_next_favorite_comes_with_one_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = pc(false);
+    let voice = voice(&fake, dir.path());
+    let first = voice.view().voice;
+    assert_eq!(first, id_of(Kind::default()));
+    voice.choose_next().unwrap();
+    assert_ne!(voice.view().voice, first, "sem favoritas, anda pelo elenco");
+    for id in ["orc", "fan", "ghost"] {
+        voice.set_favorite(id, true).unwrap();
+    }
+    voice.set_favorite("fan", false).unwrap();
+    voice.set_favorite("não existe", true).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        voice.choose_next().unwrap();
+        seen.push(voice.view().voice);
+    }
+    assert_eq!(seen, ["orc", "ghost", "orc"]);
+}
+
+#[test]
+fn the_person_makes_a_voice_and_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = pc(false);
+    let one = voice(&fake, dir.path());
+    one.choose("soft-woman").unwrap();
+    one.set_tone(2).unwrap();
+    one.hear(true).unwrap();
+    let mut recipe = one.recipe("soft-woman").unwrap();
+    assert_eq!(recipe.pitch, Kind::SoftWoman.sound().pitch + 2.0);
+    // Mexendo nos controles, já se ouve. Um valor absurdo é contido.
+    recipe.echo = 0.4;
+    recipe.ring = 90.0;
+    one.try_out(Some(recipe));
+    assert_eq!((heard(&fake).echo, heard(&fake).ring), (0.4, 1.0));
+    one.try_out(None);
+    assert_eq!(heard(&fake).echo, 0.0);
+
+    let mine = |id: &str, name: &str| Mine {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        look: Kind::SoftWoman,
+        sound: recipe,
+    };
+    assert!(matches!(
+        one.keep_mine(mine("", "  ")),
+        Err(VoiceError::NoName)
+    ));
+    one.keep_mine(mine("", " Diva ")).unwrap();
+    one.keep_mine(mine("", "Outra")).unwrap();
+    one.keep_mine(mine("minha-1", "Diva 2")).unwrap();
+    let view = one.view();
+    let names: Vec<_> = view.mine.iter().map(|m| (&*m.id, &*m.name)).collect();
+    assert_eq!(names, [("minha-1", "Diva 2"), ("minha-2", "Outra")]);
+    assert_eq!((&*view.voice, view.tone), ("minha-1", 0));
+    assert_eq!(heard(&fake).echo, 0.4);
+    one.set_favorite("minha-1", true).unwrap();
+    one.set_key("minha-1", Some("Ctrl+1".into())).unwrap();
+    one.hear(false).unwrap();
+    drop(one);
+
+    let two = voice(&fake, dir.path());
+    assert_eq!(two.view().mine, view.mine);
+    two.forget_mine("minha-1").unwrap();
+    let view = two.view();
+    assert_eq!(view.voice, "soft-woman");
+    assert!(view.favorites.is_empty() && view.keys.is_empty());
+    assert_eq!(view.mine.len(), 1);
+    // Um número que já foi de outra não volta enquanto houver uma mais nova.
+    two.keep_mine(mine("", "Nova")).unwrap();
+    assert_eq!(two.view().voice, "minha-3");
+    for _ in 0..38 {
+        two.keep_mine(mine("", "Mais uma")).unwrap();
+    }
+    assert!(matches!(
+        two.keep_mine(mine("", "Demais")),
+        Err(VoiceError::TooMany)
+    ));
+}
+
+/// Fechou a janela no meio da criação: os jogos voltam a ouvir a voz escolhida.
+#[test]
+fn an_unfinished_voice_is_dropped_with_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = pc(true);
+    let voice = voice(&fake, dir.path());
+    voice.set_on(true).unwrap();
+    fake.world().heard = true;
+    fake.wait(&voice, 500);
+    voice.try_out(Some(Kind::Fan.sound()));
+    assert_eq!(heard(&fake), Kind::Fan.sound());
+    fake.wait(&voice, 4_000);
+    assert_eq!(heard(&fake), Kind::default().sound());
+}
+
+#[test]
+fn a_key_does_one_thing() {
+    let dir = tempfile::tempdir().unwrap();
+    let voice = voice(&pc(false), dir.path());
+    voice.set_key(TOGGLE, Some("Ctrl+F9".into())).unwrap();
+    voice.set_key("robot", Some("Ctrl+F10".into())).unwrap();
+    voice.set_key(NEXT, Some("Ctrl+F9".into())).unwrap();
+    voice.set_key("não existe", Some("Ctrl+F8".into())).unwrap();
+    let keys: Vec<_> = voice.keys().into_iter().collect();
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(keys, [pair(NEXT, "Ctrl+F9"), pair("robot", "Ctrl+F10")]);
+    voice.set_key("robot", None).unwrap();
+    assert_eq!(voice.keys().len(), 1);
+}
+
+/// Grava uma frase uma vez e ouve em cada voz, antes de instalar qualquer coisa.
+#[test]
+fn a_phrase_is_heard_in_each_voice() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = pc(false);
+    let voice = voice(&fake, dir.path());
+    assert!(matches!(voice.play(), Err(VoiceError::NoPhrase)));
+    assert_eq!(voice.view().phrase, PhraseView::None);
+
+    // Só silêncio: avisa, em vez de tocar nada.
+    fake.world().said = vec![0.001; 48_000];
+    voice.record().unwrap();
+    assert_eq!(voice.view().phrase, PhraseView::Recording);
+    assert_eq!(voice.level(), 0.75);
+    voice.stop();
+    let view = voice.view();
+    assert_eq!(view.phrase, PhraseView::None);
+    assert!(view.problem.unwrap().contains("Não ouvi"));
+
+    // Um segundo de fala no meio de três de silêncio.
+    let mut said = vec![0.0; 3 * 48_000];
+    said[48_000..96_000].fill(0.3);
+    fake.world().said = said;
+    voice.record().unwrap();
+    assert_eq!(voice.view().problem, None);
+    // Chegou ao tempo máximo: para sozinha.
+    fake.world().full = true;
+    assert_eq!(voice.view().phrase, PhraseView::Ready);
+
+    voice.choose("robot").unwrap();
+    voice.play().unwrap();
+    assert_eq!(voice.view().phrase, PhraseView::Playing);
+    assert_eq!(voice.level(), 0.25);
+    let (length, mix) = fake.world().phrase.unwrap();
+    assert_eq!(length, 57_600 + 1 - 1, "a fala e um décimo de cada lado");
+    assert_eq!(mix.sound, Kind::Robot.sound());
+    // Trocar de voz no meio da frase muda o que se ouve.
+    voice.choose("orc").unwrap();
+    assert_eq!(fake.world().phrase.unwrap().1.sound, Kind::Orc.sound());
+    voice.play().unwrap();
+    fake.world().phrase = None;
+    assert_eq!(voice.view().phrase, PhraseView::Ready);
+
+    // Sem a janela, nada fica gravando.
+    voice.record().unwrap();
+    fake.wait(&voice, 4_000);
+    assert_eq!(voice.level(), 0.0);
+    assert_eq!(fake.mics(), ORIGINAL);
+}
+
+/// Quem vem da 0.7.0 continua com a voz e o microfone que escolheu.
+#[test]
+fn the_choice_from_the_old_version_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("jogos")).unwrap();
+    let old =
+        r#"{"on":false,"kind":"squirrel","tone":-3,"mic":"mesa","before":null,"installing":null}"#;
+    std::fs::write(dir.path().join("jogos/voz.json"), old).unwrap();
+    let fake = pc(true);
+    let one = voice(&fake, dir.path());
+    let view = one.view();
+    assert_eq!(
+        (&*view.voice, view.mic.as_deref()),
+        ("squirrel", Some("mesa"))
+    );
+    // As vozes de antes dependiam de quem falava; o ajuste delas não serve nas novas.
+    assert_eq!(view.tone, 0);
+    assert!(view.clean && !view.on);
+    // A pasta velha é apagada depois.
+    std::fs::remove_dir_all(dir.path().join("jogos")).unwrap();
+    assert_eq!(voice(&fake, dir.path()).view().voice, "squirrel");
+}
+
+#[test]
+fn a_broken_file_starts_over() {
+    for broken in ["", "{", "[]", r#"{"voice":"sumiu","mine":[]}"#] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("voz.json"), broken).unwrap();
+        let voice = voice(&pc(true), dir.path());
+        assert_eq!(voice.view().voice, id_of(Kind::default()), "{broken}");
+        voice.set_on(true).unwrap();
+        voice.choose("orc").unwrap();
+    }
 }
 
 /// Sair do programa devolve o microfone; abrir de novo continua de onde parou.
@@ -245,7 +525,8 @@ fn leaving_gives_it_back_and_coming_back_goes_on() {
     let dir = tempfile::tempdir().unwrap();
     let fake = pc(true);
     let one = voice(&fake, dir.path());
-    one.choose(Kind::Cave, -2).unwrap();
+    one.choose("cave").unwrap();
+    one.set_tone(-2).unwrap();
     one.set_on(true).unwrap();
     one.close();
     assert_eq!(fake.mics(), ORIGINAL);
@@ -256,7 +537,7 @@ fn leaving_gives_it_back_and_coming_back_goes_on() {
     fake.wait(&two, 500);
     assert_eq!(fake.mics(), [CABLE.1; 2]);
     let view = two.view();
-    assert_eq!((view.on, view.kind, view.tone), (true, Kind::Cave, -2));
+    assert_eq!((view.on, &*view.voice, view.tone), (true, "cave", -2));
     two.set_on(false).unwrap();
     assert_eq!(fake.mics(), ORIGINAL);
 }
@@ -269,7 +550,7 @@ fn a_crash_does_not_leave_the_person_without_a_microphone() {
     let fallen = voice(&fake, dir.path());
     fallen.set_on(true).unwrap();
     std::mem::forget(fallen);
-    rescue(Box::new(fake.clone()), dir.path().to_owned());
+    rescue(Box::new(fake.clone()), dir.path());
     assert_eq!(fake.mics(), ORIGINAL);
 
     let fallen = voice(&fake, dir.path());
@@ -367,7 +648,7 @@ fn hearing_oneself_works_alone_and_stops_alone() {
     for _ in 0..10 {
         let view = see(&voice);
         assert!(view.hearing && !view.live);
-        assert_eq!(view.level, 0.5);
+        assert_eq!(voice.level(), 0.5);
     }
     fake.wait(&voice, 5_000);
     assert_eq!(fake.route(), None);
@@ -494,7 +775,7 @@ fn while_on_it_opens_with_windows() {
     assert!(!fake.world().starts);
     voice.set_on(true).unwrap();
     assert!(fake.world().starts);
-    // O Modo Monstro foi desligado, e levou com ele o que abria os dois.
+    // Um programa de limpeza tirou: volta na próxima vez que abrir.
     fake.world().starts = false;
     voice.keep_startup();
     assert!(fake.world().starts);

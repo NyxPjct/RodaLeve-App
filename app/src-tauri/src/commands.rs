@@ -1,86 +1,63 @@
 //! O que a tela pode pedir. Quem muda algo devolve a situação completa e atual.
 
-use rodaleve_core::{
-    engine::{Engine, Exam, View},
-    exam::Link,
-    games::GameId,
-    guard::{Care, Guard, GuardView},
-    light::LightError,
-    monster::MonsterView,
+use crate::keys;
+use serde::{Deserialize, Serialize};
+use smoothvoicer_core::{
     update::{self, News, Source},
-    voice::{Kind, Voice, VoiceError, VoiceView, cable},
+    voice::{Mine, Voice, VoiceError, VoiceView, cable, sound::Sound},
 };
-use serde::Serialize;
-use std::{
-    path::PathBuf,
-    process::Command,
-    sync::{Arc, PoisonError},
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, process::Command, sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;
 
 type Reply<T> = Result<T, String>;
 
 pub struct App {
-    engine: Arc<Engine>,
     voice: Arc<Voice>,
     data: PathBuf,
-    /// Uma mudança por vez.
-    changing: Mutex<()>,
-    /// Um download por vez, sem impedir de desfazer.
+    /// Um download por vez.
     tools: Mutex<()>,
-    /// Quando a pessoa chamou a janela pela última vez.
-    shown: std::sync::Mutex<Instant>,
 }
 
 impl App {
-    pub fn new(engine: Arc<Engine>, voice: Arc<Voice>, data: PathBuf) -> Self {
+    pub fn new(voice: Arc<Voice>, data: PathBuf) -> Self {
         Self {
-            engine,
             voice,
             data,
-            changing: Mutex::new(()),
             tools: Mutex::new(()),
-            shown: std::sync::Mutex::new(Instant::now()),
         }
     }
 
-    /// Ainda há trabalho com a janela fechada?
+    pub fn voice(&self) -> &Arc<Voice> {
+        &self.voice
+    }
+
+    /// Ainda há trabalho com a janela fechada? Um atalho também precisa do programa aberto.
     pub fn is_needed(&self) -> bool {
-        self.engine.guard().is_on() || self.voice.is_on()
+        self.voice.is_on() || !self.voice.keys().is_empty()
     }
 
-    /// A pessoa chamou a janela agora.
-    pub fn note_shown(&self) {
-        *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    /// Faz fora da linha da tela, para a janela não congelar.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Voice) -> T + Send + 'static,
+    ) -> Reply<T> {
+        let voice = Arc::clone(&self.voice);
+        tauri::async_runtime::spawn_blocking(move || work(&voice))
+            .await
+            .map_err(message)
     }
 
-    /// A janela está parada há `time`: ninguém a chamou, e ela não espera um download nem uma
-    /// mudança. O jogo pode continuar na frente enquanto ela ainda está abrindo.
-    pub fn is_idle(&self, time: Duration) -> bool {
-        let shown = *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        shown.elapsed() >= time && self.tools.try_lock().is_ok() && self.changing.try_lock().is_ok()
-    }
-
-    /// Solta tudo o que o vigia segura e devolve o microfone de verdade aos jogos.
-    pub fn close(&self) {
-        self.engine.guard().close();
-        self.voice.close();
-    }
-
-    /// Muda o modificador de voz e devolve como ele ficou.
-    async fn voice(
+    /// Muda a voz e devolve como ela ficou.
+    async fn change(
         &self,
         change: impl FnOnce(&Voice) -> Result<(), VoiceError> + Send + 'static,
     ) -> Reply<VoiceView> {
-        let voice = Arc::clone(&self.voice);
-        tauri::async_runtime::spawn_blocking(move || {
-            change(&voice).map_err(message)?;
+        self.run(move |voice| {
+            change(voice).map_err(message)?;
             Ok(voice.view())
         })
-        .await
-        .map_err(message)?
+        .await?
     }
 
     /// Roda o instalador do microfone virtual e espera ele aparecer, ou sumir.
@@ -91,7 +68,7 @@ impl App {
             .await
             .map_err(message)?;
         let view = self
-            .voice(move |voice| {
+            .change(move |voice| {
                 let done = if install {
                     voice.before_install()?;
                     cable::install(&setup).inspect_err(|_| {
@@ -114,29 +91,6 @@ impl App {
         let _ = std::fs::remove_dir_all(folder);
         view
     }
-
-    /// Muda o vigia e devolve como ele ficou.
-    async fn guard(
-        &self,
-        change: impl FnOnce(&Guard) -> Result<(), LightError> + Send + 'static,
-    ) -> Reply<GuardView> {
-        self.run(move |engine| {
-            change(engine.guard()).map_err(message)?;
-            Ok(engine.guard().view())
-        })
-        .await
-    }
-
-    /// Faz fora da linha da tela, para a janela não congelar.
-    async fn run<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Engine) -> Reply<T> + Send + 'static,
-    ) -> Reply<T> {
-        let engine = Arc::clone(&self.engine);
-        tauri::async_runtime::spawn_blocking(move || work(&engine))
-            .await
-            .map_err(message)?
-    }
 }
 
 /// Conta para a tela quanto já baixou.
@@ -151,7 +105,7 @@ fn progress(app: &AppHandle) -> impl Fn(u64, Option<u64>) + '_ {
     }
 }
 
-/// Pasta do instalador da versão nova, dentro da pasta do Smoth RunVoice.
+/// Pasta do instalador da versão nova, dentro da pasta dos ajustes.
 pub const UPDATE: &str = "atualizacao";
 /// Pasta do instalador do microfone virtual.
 const CABLE: &str = "microfone-virtual";
@@ -162,123 +116,145 @@ fn message(error: impl std::error::Error) -> String {
 }
 
 #[tauri::command]
-pub async fn view(state: State<'_, App>) -> Reply<View> {
-    state.run(|engine| Ok(engine.view())).await
-}
-
-/// Situação depois de ligar ou desligar o Modo Monstro.
-#[derive(Serialize)]
-pub struct Changed {
-    view: View,
-    monster: MonsterView,
-    problems: Vec<String>,
-}
-
-fn changed(engine: &Engine, problems: Vec<String>) -> Reply<Changed> {
-    Ok(Changed {
-        view: engine.view(),
-        monster: engine.monster().map_err(message)?,
-        problems,
-    })
-}
-
-#[tauri::command]
-pub async fn exam(state: State<'_, App>) -> Reply<Option<Exam>> {
-    state.run(|engine| Ok(engine.exam())).await
-}
-
-#[tauri::command]
-pub async fn monster(state: State<'_, App>) -> Reply<MonsterView> {
-    state.run(|engine| engine.monster().map_err(message)).await
-}
-
-#[tauri::command]
-pub async fn turn_on(
-    state: State<'_, App>,
-    tunings: Vec<String>,
-    games: Vec<GameId>,
-) -> Reply<Changed> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(move |engine| {
-            let problems = engine.turn_on(&tunings, &games).map_err(message)?;
-            changed(engine, problems)
-        })
-        .await
-}
-
-#[tauri::command]
-pub async fn turn_off(state: State<'_, App>) -> Reply<Changed> {
-    let _busy = state.changing.lock().await;
-    state
-        .run(|engine| {
-            let problems = engine.turn_off().map_err(message)?;
-            changed(engine, problems)
-        })
-        .await
-        // O Modo Monstro tira o programa da inicialização, e a voz ainda precisa dele.
-        .inspect(|_| state.voice.keep_startup())
-}
-
-#[tauri::command]
-pub async fn guard(state: State<'_, App>) -> Reply<GuardView> {
-    state.guard(|_| Ok(())).await
-}
-
-#[tauri::command]
-pub async fn set_guard(state: State<'_, App>, on: bool) -> Reply<GuardView> {
-    state.guard(move |guard| guard.set_on(on)).await
-}
-
-#[tauri::command]
-pub async fn set_auto_light(state: State<'_, App>, on: bool) -> Reply<GuardView> {
-    state.guard(move |guard| guard.set_auto_light(on)).await
-}
-
-#[tauri::command]
-pub async fn choose_care(
-    state: State<'_, App>,
-    exe: String,
-    care: Option<Care>,
-) -> Reply<GuardView> {
-    state.guard(move |guard| guard.choose(&exe, care)).await
-}
-
-#[tauri::command]
-pub async fn mark_game(
-    state: State<'_, App>,
-    exe: String,
-    is_game: Option<bool>,
-) -> Reply<GuardView> {
-    state
-        .guard(move |guard| guard.mark_game(&exe, is_game))
-        .await
-}
-
-#[tauri::command]
 pub async fn voice(state: State<'_, App>) -> Reply<VoiceView> {
-    state.voice(|_| Ok(())).await
+    state.run(Voice::view).await
+}
+
+/// O volume da fala, de 0 a 1.
+#[tauri::command]
+pub async fn level(state: State<'_, App>) -> Reply<f32> {
+    Ok(state.voice.level())
 }
 
 #[tauri::command]
 pub async fn set_voice(state: State<'_, App>, on: bool) -> Reply<VoiceView> {
-    state.voice(move |voice| voice.set_on(on)).await
+    state.change(move |voice| voice.set_on(on)).await
 }
 
 #[tauri::command]
-pub async fn choose_voice(state: State<'_, App>, kind: Kind, tone: i8) -> Reply<VoiceView> {
-    state.voice(move |voice| voice.choose(kind, tone)).await
+pub async fn choose_voice(state: State<'_, App>, id: String) -> Reply<VoiceView> {
+    state.change(move |voice| voice.choose(&id)).await
+}
+
+/// O ajuste fino da voz escolhida, em meios-tons.
+#[tauri::command]
+pub async fn set_tone(state: State<'_, App>, tone: i8) -> Reply<VoiceView> {
+    state.change(move |voice| voice.set_tone(tone)).await
+}
+
+#[tauri::command]
+pub async fn set_favorite(state: State<'_, App>, id: String, on: bool) -> Reply<VoiceView> {
+    state.change(move |voice| voice.set_favorite(&id, on)).await
+}
+
+#[tauri::command]
+pub async fn set_clean(state: State<'_, App>, on: bool) -> Reply<VoiceView> {
+    state.change(move |voice| voice.set_clean(on)).await
 }
 
 /// `None`: o microfone que o Windows usa.
 #[tauri::command]
 pub async fn choose_mic(state: State<'_, App>, mic: Option<String>) -> Reply<VoiceView> {
-    state.voice(move |voice| voice.set_mic(mic)).await
+    state.change(move |voice| voice.set_mic(mic)).await
 }
 
 #[tauri::command]
 pub async fn hear_voice(state: State<'_, App>, on: bool) -> Reply<VoiceView> {
-    state.voice(move |voice| voice.hear(on)).await
+    state.change(move |voice| voice.hear(on)).await
+}
+
+/// A receita de uma voz, para a pessoa partir dela.
+#[tauri::command]
+pub async fn recipe(state: State<'_, App>, id: String) -> Reply<Option<Sound>> {
+    state.run(move |voice| voice.recipe(&id)).await
+}
+
+/// Ouve uma voz que ainda não foi guardada. `None`: volta para a escolhida.
+#[tauri::command]
+pub async fn try_voice(state: State<'_, App>, sound: Option<Sound>) -> Reply<()> {
+    state.run(move |voice| voice.try_out(sound)).await
+}
+
+#[tauri::command]
+pub async fn keep_voice(state: State<'_, App>, mine: Mine) -> Reply<VoiceView> {
+    state.change(move |voice| voice.keep_mine(mine)).await
+}
+
+#[tauri::command]
+pub async fn forget_voice(app: AppHandle, state: State<'_, App>, id: String) -> Reply<VoiceView> {
+    state
+        .change(move |voice| {
+            voice.forget_mine(&id)?;
+            // Ela podia ter um atalho.
+            keys::listen(&app, voice);
+            Ok(())
+        })
+        .await
+}
+
+/// Grava uma frase, no lugar da de antes.
+#[tauri::command]
+pub async fn record_phrase(state: State<'_, App>) -> Reply<VoiceView> {
+    state.change(Voice::record).await
+}
+
+#[tauri::command]
+pub async fn play_phrase(state: State<'_, App>) -> Reply<VoiceView> {
+    state.change(Voice::play).await
+}
+
+/// Para de gravar ou de tocar.
+#[tauri::command]
+pub async fn stop_phrase(state: State<'_, App>) -> Reply<VoiceView> {
+    state
+        .change(|voice| {
+            voice.stop();
+            Ok(())
+        })
+        .await
+}
+
+/// A tela vai ler uma combinação de teclas, ou desistiu.
+#[tauri::command]
+pub async fn read_keys(app: AppHandle, state: State<'_, App>, on: bool) -> Reply<()> {
+    state
+        .run(move |voice| {
+            if on {
+                keys::hush(&app);
+            } else {
+                keys::listen(&app, voice);
+            }
+        })
+        .await
+}
+
+/// O atalho de uma voz, de ligar e desligar (`toggle`) ou da próxima favorita (`next`).
+#[tauri::command]
+pub async fn set_key(
+    app: AppHandle,
+    state: State<'_, App>,
+    what: String,
+    key: Option<String>,
+) -> Reply<VoiceView> {
+    state
+        .run(move |voice| {
+            let key = key.map(|key| keys::check(&key)).transpose();
+            let before = voice.keys();
+            let result = key.and_then(|key| {
+                voice.set_key(&what, key.clone()).map_err(message)?;
+                let taken = keys::listen(&app, voice);
+                match key.filter(|key| taken.contains(key)) {
+                    Some(_) => Err("Outro programa já usa essa combinação.".to_owned()),
+                    None => Ok(()),
+                }
+            });
+            if result.is_err() {
+                voice.set_keys(before).map_err(message)?;
+                keys::listen(&app, voice);
+            }
+            result.map(|()| voice.view())
+        })
+        .await?
 }
 
 /// Baixa o microfone virtual do site da VB-Audio e abre o instalador dela.
@@ -292,24 +268,24 @@ pub async fn remove_cable(app: AppHandle, state: State<'_, App>) -> Reply<VoiceV
     state.cable(&app, false).await
 }
 
-/// O programa da AMD, que vem com o driver.
-#[tauri::command]
-pub fn open_amd() -> Reply<()> {
-    let program = std::path::Path::new(r"C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe");
-    if !program.is_file() {
-        return Err(
-            "Não achei o AMD Software neste PC. Ele vem junto com o driver, na página da AMD."
-                .to_owned(),
-        );
-    }
-    Command::new(program).spawn().map(drop).map_err(message)
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Link {
+    Cable,
+    MicSettings,
+    Project,
 }
 
 /// Abre uma das páginas conhecidas; a tela não escolhe o endereço.
 #[tauri::command]
 pub fn open_link(link: Link) -> Reply<()> {
+    let address = match link {
+        Link::Cable => cable::PAGE,
+        Link::MicSettings => "ms-settings:privacy-microphone",
+        Link::Project => "https://github.com/NyxPjct/RodaLeve-App",
+    };
     Command::new("explorer.exe")
-        .arg(link.address())
+        .arg(address)
         .spawn()
         .map(drop)
         .map_err(message)
@@ -330,23 +306,18 @@ pub async fn find_update() -> Reply<Option<News>> {
     update::newer(&source, version()).await.map_err(message)
 }
 
-/// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o Smoth RunVoice de novo.
+/// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o programa de novo.
 #[tauri::command]
 pub async fn update(app: AppHandle, state: State<'_, App>) -> Reply<()> {
     let _tools = state.tools.lock().await;
     let news = find_update()
         .await?
-        .ok_or("O Smoth RunVoice já está na versão mais nova.")?;
+        .ok_or("O SmoothVoicer já está na versão mais nova.")?;
     let folder = state.data.join(UPDATE);
     let installer = news
         .download(&folder, progress(&app))
         .await
         .map_err(message)?;
-    // Espera terminar uma mudança que esteja no meio.
-    let _busy = state.changing.lock().await;
-    if state.engine.guard().is_playing() {
-        return Err("Feche o jogo antes de atualizar.".to_owned());
-    }
     Command::new(&installer)
         // Só uma barra de progresso; mantém os ajustes e os atalhos; abre de novo no fim.
         .args(["/P", "/UPDATE", "/NS", "/R"])

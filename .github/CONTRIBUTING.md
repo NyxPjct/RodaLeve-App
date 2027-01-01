@@ -1,4 +1,4 @@
-# Como ajudar o Smoth RunVoice
+# Como ajudar o SmoothVoicer
 
 Não precisa saber programar. O que mais ajuda é testar no seu PC e contar o que aconteceu.
 
@@ -14,7 +14,7 @@ Problema de segurança não vai em issue. Veja a [política de segurança](SECUR
 Precisa de Rust e Node.js. O programa só funciona no Windows, mas quase todos os testes rodam também no Linux.
 
 ```bash
-cargo test -p rodaleve-core
+cargo test -p smoothvoicer-core
 ```
 
 ```bash
@@ -29,12 +29,12 @@ cd app && npm ci && npm test
 ## O que não entra
 
 - Entrar no processo do jogo, mudar arquivos do jogo ou contornar antitrapaça.
-- Trocar driver, fazer overclock, desligar antivírus ou serviços do Windows.
+- Copiar a voz de uma pessoa de verdade.
+- Mandar a voz de quem usa para a internet.
 - Qualquer mudança no PC sem um jeito de desfazer.
-- Número de ganho que não foi medido no PC da pessoa.
 
 ## Lançar uma versão
 
 1. Mude a versão em `Cargo.toml`. É o único lugar.
 2. Escreva o que mudou no topo do `CHANGELOG.md`, com o mesmo número.
-3. Junte na `main`. O GitHub testa, monta o instalador e publica. O Smoth RunVoice de cada pessoa avisa sozinho.
+3. Junte na `main`. O GitHub testa, monta o instalador e publica. O SmoothVoicer de cada pessoa avisa sozinho.

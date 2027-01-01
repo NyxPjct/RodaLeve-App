@@ -1,38 +1,43 @@
 name: Algo deu errado
-description: O Smoth RunVoice, o jogo ou o Windows não funcionou como devia
+description: O SmoothVoicer, a sua voz ou o microfone não funcionou como devia
 labels: [bug]
 body:
   - type: textarea
     id: problema
     attributes:
       label: O que aconteceu?
-      description: Conte o que você fez, o que esperava e o que viu. Foto da tela ajuda.
+      description: Conte o que você fez, o que esperava e o que viu ou ouviu. Foto da tela ajuda.
     validations:
       required: true
   - type: input
     id: versao
     attributes:
-      label: Versão do Smoth RunVoice
-      description: Aparece no canto de baixo, à esquerda.
-      placeholder: "0.7.0"
+      label: Versão do SmoothVoicer
+      description: Aparece embaixo das vozes.
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: input
     id: jogo
     attributes:
-      label: Jogo e servidor
-      placeholder: FiveM, em um servidor cheio
+      label: Em qual jogo ou programa?
+      placeholder: Discord
+  - type: input
+    id: voz
+    attributes:
+      label: Com qual voz?
+      placeholder: Demônio
   - type: textarea
     id: pc
     attributes:
-      label: Seu PC
-      description: Placa de vídeo, processador, memória e versão do Windows. O Smoth RunVoice mostra os três primeiros.
+      label: Seu microfone e seu Windows
+      description: O nome do microfone aparece em Ajustes, em "Valendo agora".
     validations:
       required: true
   - type: textarea
     id: diario
     attributes:
-      label: Relatório e diário do programa
+      label: Diário do programa
       description: >-
-        No Smoth RunVoice, em Peças do PC, clique em Copiar relatório e cole aqui. O diário fica em %LOCALAPPDATA%\io.github.rodaleve\rodaleve.log. Antes de colar, apague o que tiver o seu nome.
+        Fica em %LOCALAPPDATA%\io.github.rodaleve\smoothvoicer.log. Antes de colar, apague o que tiver o seu nome.
       render: text

@@ -2,8 +2,12 @@
 //! jogos usam como qualquer outro.
 
 pub mod cable;
+pub mod cast;
+pub mod clean;
+mod effects;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod pace;
+mod parts;
 pub mod sound;
 #[cfg(windows)]
 mod windows;
@@ -11,84 +15,19 @@ mod windows;
 #[cfg(windows)]
 pub use windows::Windows;
 
-use crate::light::{self, LightError};
+use crate::{
+    before::OLD_VOICE,
+    store::{self, StoreError},
+};
+pub use cast::Kind;
 use serde::{Deserialize, Serialize};
 use sound::Sound;
 use std::{
+    collections::BTreeMap,
     io,
-    path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
-
-/// As vozes prontas.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Kind {
-    #[default]
-    Deep,
-    Monster,
-    Man,
-    Woman,
-    High,
-    Squirrel,
-    Robot,
-    Radio,
-    Cave,
-    /// A voz de sempre, para falar sério sem desligar nada.
-    Normal,
-}
-
-impl Kind {
-    pub const ALL: [Self; 10] = [
-        Self::Deep,
-        Self::Monster,
-        Self::Man,
-        Self::Woman,
-        Self::High,
-        Self::Squirrel,
-        Self::Robot,
-        Self::Radio,
-        Self::Cave,
-        Self::Normal,
-    ];
-
-    /// `tone`: o ajuste fino, em meios-tons.
-    pub fn sound(self, tone: f32) -> Sound {
-        let voice = |pitch, throat| Sound {
-            pitch,
-            throat,
-            ..Sound::NONE
-        };
-        let mut sound = match self {
-            Self::Deep => voice(0.8, 0.9),
-            Self::Monster => Sound {
-                growl: 0.8,
-                ..voice(0.55, 0.74)
-            },
-            Self::Man => voice(0.62, 0.86),
-            Self::Woman => voice(1.65, 1.16),
-            Self::High => voice(1.3, 1.1),
-            Self::Squirrel => voice(2.0, 1.5),
-            Self::Robot => Sound {
-                one_tone: Some(110.0),
-                ..Sound::NONE
-            },
-            Self::Radio => Sound {
-                radio: 1.0,
-                ..Sound::NONE
-            },
-            Self::Cave => Sound {
-                cave: 1.0,
-                ..Sound::NONE
-            },
-            Self::Normal => return Sound::NONE,
-        };
-        let times = 2_f32.powf(tone / 12.0);
-        sound.pitch *= times;
-        sound.one_tone = sound.one_tone.map(|hz| hz * times);
-        sound
-    }
-}
 
 /// Para onde o som vai: de um microfone para o Windows, ou do Windows para um alto-falante.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,13 +64,30 @@ pub struct Route {
     pub to: Vec<String>,
 }
 
+/// O que fazer com o que o microfone ouve.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mix {
+    pub sound: Sound,
+    /// Tira o barulho antes de mudar a voz.
+    pub clean: bool,
+}
+
 /// A voz passando. Para quando sai da memória.
 pub trait Stream: Send {
-    fn set(&self, sound: Sound);
+    fn set(&self, mix: Mix);
     /// O volume da pessoa agora, de 0 a 1.
     fn level(&self) -> f32;
-    /// `false`: um dos aparelhos foi embora.
+    /// `false`: um dos aparelhos foi embora, ou a frase acabou.
     fn is_alive(&self) -> bool;
+}
+
+/// Uma frase sendo gravada, para a pessoa ouvir depois em cada voz.
+pub trait Recording: Send {
+    fn level(&self) -> f32;
+    /// `false`: chegou ao tempo máximo, ou o microfone foi embora.
+    fn is_alive(&self) -> bool;
+    /// Para e entrega o que foi dito.
+    fn finish(self: Box<Self>) -> Vec<f32>;
 }
 
 /// O som do PC.
@@ -145,7 +101,11 @@ pub trait Audio: Send + Sync {
     fn is_heard(&self, id: &str) -> io::Result<bool>;
     /// Liga ou tira este programa do que abre com o Windows, por causa da voz.
     fn start_with_windows(&self, on: bool) -> io::Result<()>;
-    fn open(&self, route: &Route, sound: Sound) -> io::Result<Box<dyn Stream>>;
+    fn open(&self, route: &Route, mix: Mix) -> io::Result<Box<dyn Stream>>;
+    /// Grava por no máximo `seconds`.
+    fn record(&self, mic: &str, seconds: usize) -> io::Result<Box<dyn Recording>>;
+    /// Toca uma frase gravada, já mudada.
+    fn play(&self, speaker: &str, phrase: Arc<[f32]>, mix: Mix) -> io::Result<Box<dyn Stream>>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -159,9 +119,15 @@ pub enum VoiceError {
     #[error("O Windows não deixou: {0}")]
     Audio(#[from] io::Error),
     #[error(transparent)]
-    File(#[from] LightError),
+    File(#[from] StoreError),
     #[error(transparent)]
     Cable(#[from] cable::CableError),
+    #[error("Grave uma frase primeiro.")]
+    NoPhrase,
+    #[error("Dê um nome para a sua voz.")]
+    NoName,
+    #[error("Você já tem {MINE} vozes suas. Apague uma para criar outra.")]
+    TooMany,
 }
 
 type Result<T> = std::result::Result<T, VoiceError>;
@@ -169,18 +135,89 @@ type Result<T> = std::result::Result<T, VoiceError>;
 /// Um aparelho para cada caso, na ordem de [`Role::ALL`].
 type Pair = [Option<String>; 2];
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Uma voz feita pela pessoa.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mine {
+    /// `minha-1`, `minha-2`… Vazio: ainda não foi guardada.
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    /// A voz pronta de onde ela partiu, que dá a cara dela na tela.
+    pub look: Kind,
+    pub sound: Sound,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Config {
     on: bool,
-    kind: Kind,
-    tone: i8,
+    /// A voz escolhida: uma pronta ou uma da pessoa. Na 0.7.0, este campo se chamava `kind`.
+    #[serde(alias = "kind")]
+    voice: String,
+    /// O ajuste fino de cada voz, em meios-tons.
+    tones: BTreeMap<String, i8>,
+    favorites: Vec<String>,
+    mine: Vec<Mine>,
+    /// As teclas de cada voz, e as de [`TOGGLE`] e [`NEXT`].
+    keys: BTreeMap<String, String>,
+    clean: bool,
     /// O microfone escolhido. `None`: o que o Windows usa.
     mic: Option<String>,
     /// Os microfones que o Windows usava, para devolver. `None`: não há nada a devolver.
     before: Option<Pair>,
     /// O som do PC e o microfone de antes de instalar o microfone virtual.
     installing: Option<[Pair; 2]>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            on: false,
+            voice: id_of(Kind::default()),
+            tones: BTreeMap::new(),
+            favorites: Vec::new(),
+            mine: Vec::new(),
+            keys: BTreeMap::new(),
+            clean: true,
+            mic: None,
+            before: None,
+            installing: None,
+        }
+    }
+}
+
+/// O nome de uma voz pronta no arquivo e na tela.
+pub fn id_of(kind: Kind) -> String {
+    serde_json::to_value(kind)
+        .ok()
+        .and_then(|name| name.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn kind_of(id: &str) -> Option<Kind> {
+    serde_json::from_value(id.into()).ok()
+}
+
+impl Config {
+    /// O som de uma voz, sem o ajuste fino. `None`: ela não existe.
+    fn sound_of(&self, id: &str) -> Option<Sound> {
+        let mine = self.mine.iter().find(|mine| mine.id == id);
+        mine.map(|mine| mine.sound)
+            .or_else(|| kind_of(id).map(Kind::sound))
+    }
+    fn tone(&self) -> i8 {
+        self.tones.get(&self.voice).copied().unwrap_or(0)
+    }
+    /// Arruma o que um arquivo velho ou estragado trouxe.
+    fn repair(mut self) -> Self {
+        for mine in &mut self.mine {
+            mine.sound = mine.sound.tame();
+        }
+        if self.sound_of(&self.voice).is_none() {
+            self.voice = id_of(Kind::default());
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -192,8 +229,14 @@ pub struct Mic {
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceView {
     pub on: bool,
-    pub kind: Kind,
+    /// A voz escolhida: uma pronta ou uma de `mine`.
+    pub voice: String,
+    /// O ajuste fino dela, em meios-tons.
     pub tone: i8,
+    pub favorites: Vec<String>,
+    pub mine: Vec<Mine>,
+    pub keys: BTreeMap<String, String>,
+    pub clean: bool,
     /// O microfone virtual está instalado?
     pub cable: bool,
     /// O instalador já rodou, mas o microfone virtual ainda não apareceu: falta reiniciar o PC.
@@ -207,12 +250,35 @@ pub struct VoiceView {
     pub live: bool,
     /// A pessoa está se ouvindo.
     pub hearing: bool,
-    pub level: f32,
+    pub phrase: PhraseView,
     pub problem: Option<String>,
+}
+
+/// A frase que a pessoa grava para ouvir em cada voz. Só fica na memória.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PhraseView {
+    None,
+    Recording,
+    Ready,
+    Playing,
+}
+
+#[derive(Default)]
+enum Phrase {
+    #[default]
+    Quiet,
+    Recording(Box<dyn Recording>),
+    Playing(Box<dyn Stream>),
 }
 
 struct State {
     config: Config,
+    /// Uma voz que a pessoa está criando, ainda sem guardar.
+    draft: Option<Sound>,
+    phrase: Phrase,
+    /// O que foi gravado.
+    said: Option<Arc<[f32]>>,
     devices: Vec<Device>,
     /// Quando a lista de aparelhos foi lida.
     looked: Option<u64>,
@@ -221,13 +287,17 @@ struct State {
     stream: Option<(Route, Box<dyn Stream>)>,
     /// Quando um programa gravou pela última vez.
     heard: Option<u64>,
-    /// Quando a tela perguntou pela última vez, se a pessoa está se ouvindo.
-    hearing: Option<u64>,
+    /// A pessoa está se ouvindo.
+    hearing: bool,
+    /// Quando a tela perguntou pela última vez.
+    asked: u64,
     /// Quando o microfone do Windows foi trocado pela última vez.
     taken: Option<u64>,
     /// Quando tentou abrir e não deu.
     failed: Option<u64>,
     problem: Option<String>,
+    /// O que deu errado na frase gravada.
+    unheard: Option<String>,
     closed: bool,
 }
 
@@ -250,13 +320,46 @@ const SETTLING: u64 = 20_000;
 /// Espera antes de tentar abrir de novo.
 const RETRY: u64 = 2_000;
 const TONES: i8 = 12;
+/// Quantas vozes a pessoa pode criar.
+const MINE: usize = 40;
+/// O nome delas, em letras.
+const NAME: usize = 24;
+/// Quanto dura a frase gravada, no máximo, em segundos.
+const PHRASE: usize = 8;
+/// As teclas que ligam e desligam, e as que pulam para a próxima favorita.
+pub const TOGGLE: &str = "toggle";
+pub const NEXT: &str = "next";
 
 /// Devolve o microfone que uma queda do programa deixou trocado.
-pub fn rescue(audio: Box<dyn Audio>, data: PathBuf) {
+pub fn rescue(audio: Box<dyn Audio>, data: &Path) {
     Voice::new(audio, data).close();
 }
 
 impl State {
+    fn mix(&self) -> Mix {
+        let config = &self.config;
+        let mut sound = self
+            .draft
+            .or_else(|| config.sound_of(&config.voice))
+            .unwrap_or_default();
+        if self.draft.is_none() && sound != Sound::NONE {
+            sound.pitch += f32::from(config.tone());
+        }
+        Mix {
+            sound,
+            clean: config.clean,
+        }
+    }
+    /// Leva a voz escolhida agora para tudo o que está tocando.
+    fn spread(&self) {
+        let mix = self.mix();
+        if let Some((_, stream)) = &self.stream {
+            stream.set(mix);
+        }
+        if let Phrase::Playing(stream) = &self.phrase {
+            stream.set(mix);
+        }
+    }
     fn end(&self, way: Way) -> Option<&Device> {
         self.devices.iter().find(|d| d.cable && d.way == way)
     }
@@ -281,19 +384,32 @@ impl State {
 }
 
 impl Voice {
-    pub fn new(audio: Box<dyn Audio>, data: PathBuf) -> Self {
+    pub fn new(audio: Box<dyn Audio>, data: &Path) -> Self {
         let path = data.join("voz.json");
+        let config = store::load(&path).or_else(|| {
+            // A primeira vez depois da 0.7.0. A pasta de onde isto vem ainda vai ser apagada.
+            let old: Config = store::load(&data.join(OLD_VOICE))?;
+            if let Err(error) = store::save(&path, &old) {
+                tracing::warn!("os ajustes da versão antiga: {error}");
+            }
+            Some(old)
+        });
         let state = State {
-            config: light::load(&path),
+            config: config.unwrap_or_default().repair(),
+            draft: None,
+            phrase: Phrase::Quiet,
+            said: None,
             devices: Vec::new(),
             looked: None,
             arrived: None,
             stream: None,
             heard: None,
-            hearing: None,
+            hearing: false,
+            asked: 0,
             taken: None,
             failed: None,
             problem: None,
+            unheard: None,
             closed: false,
         };
         Self {
@@ -308,7 +424,7 @@ impl Voice {
     }
 
     fn save(&self, state: &State) -> Result<()> {
-        Ok(light::save(&self.path, Some(&state.config))?)
+        Ok(store::save(&self.path, &state.config)?)
     }
 
     pub fn is_on(&self) -> bool {
@@ -316,7 +432,7 @@ impl Voice {
     }
 
     /// Com a voz ligada, o programa abre com o Windows: sem ele, os jogos ouviriam um microfone vazio.
-    /// Chame quando o programa abrir e quando o Modo Monstro mudar.
+    /// Chame quando o programa abrir.
     pub fn keep_startup(&self) {
         let on = self.lock().config.on;
         if let Err(error) = self.audio.start_with_windows(on) {
@@ -344,15 +460,18 @@ impl Voice {
         if state.looked.is_none_or(|at| now - at >= LOOK) {
             let _ = self.look(&mut state);
         }
-        if state.hearing.is_some() {
-            state.hearing = Some(now);
-        }
+        state.asked = now;
+        self.listen(&mut state);
         let to_cable = state.end(Way::Out).map(|device| device.id.clone());
         let playing = state.stream.as_ref();
         VoiceView {
             on: state.config.on,
-            kind: state.config.kind,
-            tone: state.config.tone,
+            voice: state.config.voice.clone(),
+            tone: state.config.tone(),
+            favorites: state.config.favorites.clone(),
+            mine: state.config.mine.clone(),
+            keys: state.config.keys.clone(),
+            clean: state.config.clean,
             cable: state.end(Way::In).is_some() && to_cable.is_some(),
             restart: state.config.installing.is_some() && to_cable.is_none(),
             mics: state
@@ -366,9 +485,14 @@ impl Voice {
             using: state.mic(&*self.audio).map(|device| device.name.clone()),
             live: playing
                 .is_some_and(|(route, _)| to_cable.is_some_and(|id| route.to.contains(&id))),
-            hearing: state.hearing.is_some(),
-            level: playing.map_or(0.0, |(_, stream)| stream.level()),
-            problem: state.problem.clone(),
+            hearing: state.hearing,
+            phrase: match (&state.phrase, &state.said) {
+                (Phrase::Recording(_), _) => PhraseView::Recording,
+                (Phrase::Playing(_), _) => PhraseView::Playing,
+                (Phrase::Quiet, Some(_)) => PhraseView::Ready,
+                (Phrase::Quiet, None) => PhraseView::None,
+            },
+            problem: state.problem.clone().or_else(|| state.unheard.clone()),
         }
     }
 
@@ -450,15 +574,224 @@ impl Voice {
         Ok(())
     }
 
-    /// `tone`: o ajuste fino, em meios-tons.
-    pub fn choose(&self, kind: Kind, tone: i8) -> Result<()> {
+    /// O volume da fala agora, de 0 a 1. A tela pergunta muitas vezes por segundo, então não espera por uma
+    /// mudança que esteja no meio.
+    pub fn level(&self) -> f32 {
+        let Ok(state) = self.state.try_lock() else {
+            return 0.0;
+        };
+        match &state.phrase {
+            Phrase::Recording(recording) => recording.level(),
+            Phrase::Playing(stream) => stream.level(),
+            Phrase::Quiet => state
+                .stream
+                .as_ref()
+                .map_or(0.0, |(_, stream)| stream.level()),
+        }
+    }
+
+    /// Troca de voz. Uma que não existe mais não muda nada.
+    pub fn choose(&self, id: &str) -> Result<()> {
         let mut state = self.lock();
-        state.config.kind = kind;
-        state.config.tone = tone.clamp(-TONES, TONES);
-        if let Some((_, stream)) = &state.stream {
-            stream.set(kind.sound(state.config.tone.into()));
+        if state.config.sound_of(id).is_none() {
+            return Ok(());
+        }
+        id.clone_into(&mut state.config.voice);
+        state.draft = None;
+        state.unheard = None;
+        state.spread();
+        self.save(&state)
+    }
+
+    /// Passa para a próxima favorita. Sem favoritas, para a próxima do elenco.
+    pub fn choose_next(&self) -> Result<()> {
+        let next = {
+            let config = &self.lock().config;
+            let mut all = config.favorites.clone();
+            if all.is_empty() {
+                all = Kind::ALL.map(id_of).into();
+            }
+            let now = all.iter().position(|id| *id == config.voice);
+            all.swap_remove(now.map_or(0, |now| (now + 1) % all.len()))
+        };
+        self.choose(&next)
+    }
+
+    /// O ajuste fino da voz escolhida, em meios-tons.
+    pub fn set_tone(&self, tone: i8) -> Result<()> {
+        let mut state = self.lock();
+        let voice = state.config.voice.clone();
+        match tone.clamp(-TONES, TONES) {
+            0 => state.config.tones.remove(&voice),
+            tone => state.config.tones.insert(voice, tone),
+        };
+        state.spread();
+        self.save(&state)
+    }
+
+    pub fn set_favorite(&self, id: &str, on: bool) -> Result<()> {
+        let mut state = self.lock();
+        let exists = state.config.sound_of(id).is_some();
+        state.config.favorites.retain(|other| other != id);
+        if on && exists {
+            state.config.favorites.push(id.to_owned());
         }
         self.save(&state)
+    }
+
+    pub fn set_clean(&self, on: bool) -> Result<()> {
+        let mut state = self.lock();
+        state.config.clean = on;
+        state.spread();
+        self.save(&state)
+    }
+
+    /// A receita de uma voz, para a pessoa partir dela. Já com o ajuste fino, se for a escolhida.
+    pub fn recipe(&self, id: &str) -> Option<Sound> {
+        let config = &self.lock().config;
+        let mut sound = config.sound_of(id)?;
+        sound.pitch += f32::from(config.tones.get(id).copied().unwrap_or(0));
+        Some(sound)
+    }
+
+    /// Usa uma voz que ainda não foi guardada. `None`: volta para a escolhida.
+    pub fn try_out(&self, sound: Option<Sound>) {
+        let mut state = self.lock();
+        state.asked = self.audio.now_ms();
+        state.draft = sound.map(Sound::tame);
+        state.spread();
+    }
+
+    /// Guarda uma voz da pessoa, nova ou mudada, e passa a usá-la.
+    pub fn keep_mine(&self, mine: Mine) -> Result<()> {
+        let mut state = self.lock();
+        let name: String = mine.name.trim().chars().take(NAME).collect();
+        if name.is_empty() {
+            return Err(VoiceError::NoName);
+        }
+        let mut mine = Mine {
+            name,
+            sound: mine.sound.tame(),
+            ..mine
+        };
+        let config = &mut state.config;
+        if let Some(old) = config.mine.iter_mut().find(|old| old.id == mine.id) {
+            old.clone_from(&mine);
+        } else {
+            if config.mine.len() >= MINE {
+                return Err(VoiceError::TooMany);
+            }
+            let number = |mine: &Mine| mine.id.strip_prefix("minha-")?.parse::<u32>().ok();
+            let last = config.mine.iter().filter_map(number).max().unwrap_or(0);
+            mine.id = format!("minha-{}", last + 1);
+            config.mine.push(mine.clone());
+        }
+        // O ajuste fino já entrou na receita.
+        config.tones.remove(&mine.id);
+        config.voice = mine.id;
+        state.draft = None;
+        state.spread();
+        self.save(&state)
+    }
+
+    /// Apaga uma voz da pessoa. Se era a escolhida, fica a pronta de onde ela partiu.
+    pub fn forget_mine(&self, id: &str) -> Result<()> {
+        let mut state = self.lock();
+        let config = &mut state.config;
+        let Some(at) = config.mine.iter().position(|mine| mine.id == id) else {
+            return Ok(());
+        };
+        let mine = config.mine.remove(at);
+        config.favorites.retain(|other| other != id);
+        config.tones.remove(id);
+        config.keys.remove(id);
+        if config.voice == id {
+            config.voice = id_of(mine.look);
+        }
+        state.draft = None;
+        state.spread();
+        self.save(&state)
+    }
+
+    pub fn keys(&self) -> BTreeMap<String, String> {
+        self.lock().config.keys.clone()
+    }
+
+    /// Volta as teclas ao que eram, quando as novas não servem.
+    pub fn set_keys(&self, keys: BTreeMap<String, String>) -> Result<()> {
+        let mut state = self.lock();
+        state.config.keys = keys;
+        self.save(&state)
+    }
+
+    /// As teclas de uma voz, de [`TOGGLE`] ou de [`NEXT`]. Uma combinação só serve para uma coisa.
+    pub fn set_key(&self, what: &str, key: Option<String>) -> Result<()> {
+        let mut state = self.lock();
+        let config = &mut state.config;
+        config.keys.remove(what);
+        let known = [TOGGLE, NEXT].contains(&what) || config.sound_of(what).is_some();
+        if let Some(key) = key.filter(|_| known) {
+            config.keys.retain(|_, other| *other != key);
+            config.keys.insert(what.to_owned(), key);
+        }
+        self.save(&state)
+    }
+
+    /// Começa a gravar uma frase, no lugar da de antes.
+    pub fn record(&self) -> Result<()> {
+        let mut state = self.lock();
+        self.look(&mut state)?;
+        let mic = state.mic(&*self.audio).ok_or(VoiceError::NoMic)?.id.clone();
+        state.phrase = Phrase::Quiet;
+        state.hearing = false;
+        self.follow(&mut state);
+        state.asked = self.audio.now_ms();
+        state.unheard = None;
+        state.phrase = Phrase::Recording(self.audio.record(&mic, PHRASE)?);
+        Ok(())
+    }
+
+    /// Toca a frase na voz escolhida, desde o começo.
+    pub fn play(&self) -> Result<()> {
+        let mut state = self.lock();
+        let said = state.said.clone().ok_or(VoiceError::NoPhrase)?;
+        self.look(&mut state)?;
+        let speaker = self.speaker(&state)?.ok_or(VoiceError::NoSpeaker)?;
+        state.phrase = Phrase::Quiet;
+        state.hearing = false;
+        self.follow(&mut state);
+        state.asked = self.audio.now_ms();
+        state.phrase = Phrase::Playing(self.audio.play(&speaker, said, state.mix())?);
+        Ok(())
+    }
+
+    /// Para de gravar, guardando a frase, ou para de tocar.
+    pub fn stop(&self) {
+        let mut state = self.lock();
+        self.end_phrase(&mut state);
+    }
+
+    fn end_phrase(&self, state: &mut State) {
+        if let Phrase::Recording(recording) = std::mem::take(&mut state.phrase) {
+            match trim(&recording.finish()) {
+                Some(said) => state.said = Some(said),
+                None => {
+                    state.unheard = Some("Não ouvi nada. Fale mais perto do microfone.".to_owned());
+                }
+            }
+        }
+    }
+
+    /// Vê se a gravação ou a frase chegou ao fim.
+    fn listen(&self, state: &mut State) {
+        let over = match &state.phrase {
+            Phrase::Recording(recording) => !recording.is_alive(),
+            Phrase::Playing(stream) => !stream.is_alive(),
+            Phrase::Quiet => false,
+        };
+        if over {
+            self.end_phrase(state);
+        }
     }
 
     pub fn set_mic(&self, mic: Option<String>) -> Result<()> {
@@ -477,7 +810,12 @@ impl Voice {
             state.mic(&*self.audio).ok_or(VoiceError::NoMic)?;
             self.speaker(&state)?.ok_or(VoiceError::NoSpeaker)?;
         }
-        state.hearing = on.then(|| self.audio.now_ms());
+        state.asked = self.audio.now_ms();
+        state.hearing = on;
+        if on {
+            self.end_phrase(&mut state);
+            state.unheard = None;
+        }
         state.failed = None;
         self.follow(&mut state);
         Ok(())
@@ -543,7 +881,16 @@ impl Voice {
         }
         let now = self.audio.now_ms();
         let was = (state.stream.is_some(), state.problem.clone());
-        let busy = state.config.on || state.hearing.is_some();
+        self.listen(&mut state);
+        // Sem a janela, ninguém está se ouvindo, criando uma voz nem gravando.
+        if now - state.asked >= FORGOTTEN {
+            state.hearing = false;
+            if state.draft.take().is_some() {
+                state.spread();
+            }
+            self.end_phrase(&mut state);
+        }
+        let busy = state.config.on || state.hearing;
         if !busy && state.stream.is_none() && state.config.installing.is_none() {
             return false;
         }
@@ -551,9 +898,6 @@ impl Voice {
             && let Err(error) = self.look(&mut state)
         {
             tracing::warn!("aparelhos de som: {error}");
-        }
-        if state.hearing.is_some_and(|at| now - at >= FORGOTTEN) {
-            state.hearing = None;
         }
         if state.config.on {
             self.keep(&mut state, now);
@@ -595,7 +939,7 @@ impl Voice {
         if state.heard.is_some() {
             to.extend(state.end(Way::Out).map(|device| device.id.clone()));
         }
-        if state.hearing.is_some() {
+        if state.hearing {
             to.extend(self.speaker(state).ok().flatten());
         }
         if to.is_empty() {
@@ -617,8 +961,7 @@ impl Voice {
         if state.failed.is_some_and(|at| now - at < RETRY) {
             return;
         }
-        let sound = state.config.kind.sound(state.config.tone.into());
-        match self.audio.open(&route, sound) {
+        match self.audio.open(&route, state.mix()) {
             Ok(stream) => {
                 state.stream = Some((route, stream));
                 state.failed = None;
@@ -638,8 +981,23 @@ impl Voice {
         let mut state = self.lock();
         state.closed = true;
         state.stream = None;
+        state.phrase = Phrase::Quiet;
         if let Err(error) = self.give_back(&mut state) {
             tracing::warn!("microfone não devolvido: {error}");
         }
     }
+}
+
+/// A frase sem o silêncio das pontas. `None`: não há fala.
+fn trim(said: &[f32]) -> Option<Arc<[f32]>> {
+    /// Um décimo de segundo, para não cortar o começo de uma palavra.
+    const SPARE: usize = sound::RATE / 10;
+    let loudest = said.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
+    if loudest < 0.01 {
+        return None;
+    }
+    let heard = |x: &f32| x.abs() > loudest / 20.0;
+    let first = said.iter().position(heard)?.saturating_sub(SPARE);
+    let last = (said.iter().rposition(heard)? + 1 + SPARE).min(said.len());
+    Some(said[first..last].into())
 }
