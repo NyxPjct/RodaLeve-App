@@ -115,6 +115,21 @@ test("sem o microfone virtual, o botão grande instala", async () => {
   expect(button("Ligar a voz")).toBeTruthy();
 });
 
+test("mexer em outra coisa durante a instalação não deixa instalar duas vezes", async () => {
+  await open({ cable: false });
+  let finish = () => {};
+  answers.install_cable = () => new Promise((done) => (finish = () => done(turn({ cable: true }))));
+  await userEvent.click(button("Instalar microfone virtual"));
+  tell("progress", { done: 1, total: 1 });
+  await userEvent.click(button("Feminina suave"));
+  await userEvent.click(button("English"));
+  expect(button(/Installing|Downloading/).hasAttribute("disabled")).toBe(true);
+  finish();
+  expect(await screen.findByRole("button", { name: "Turn voice on" })).toBeTruthy();
+  expect(button("Turn voice on").hasAttribute("disabled")).toBe(false);
+  expect(calls("install_cable").length).toBe(1);
+});
+
 test("depois de instalar, pede para reiniciar o PC", async () => {
   await open({ cable: false, restart: true });
   expect(stage().getByText("Falta reiniciar o PC.")).toBeTruthy();

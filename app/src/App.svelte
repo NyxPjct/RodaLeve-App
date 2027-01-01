@@ -58,15 +58,19 @@
   /** Faz o pedido e mostra como ficou. */
   async function act(doing: () => Promise<Voice>, as: typeof busy = "change") {
     error = null;
-    progress = null;
-    busy = as;
+    // Trocar de voz ou de língua no meio de uma instalação não faz a tela esquecer dela.
+    const first = busy === null;
+    if (first) {
+      progress = null;
+      busy = as;
+    }
     try {
       show(await doing());
     } catch (reason) {
       error = reason;
       await look();
     }
-    busy = null;
+    if (first) busy = null;
   }
 
   onMount(() => {
