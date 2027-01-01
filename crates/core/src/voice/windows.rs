@@ -1,19 +1,17 @@
 //! O som do Windows, pelo WASAPI. Uma linha só leva a voz do microfone até as saídas.
 
 use super::{
-    Audio, Device, Role, Route, Stream, Way,
+    Audio, Device, Mix, Recording, Role, Route, Stream, Way,
+    clean::Cleaner,
     pace::{Pace, ROOM, stretch},
-    sound::{BLOCK, Changer, RATE, Sound},
+    sound::{BLOCK, Changer, RATE},
 };
-use crate::{
-    monster::{OWN_NAME, start_command, startup},
-    system::{self, RUN, Slot, System},
-};
+use crate::program;
 use std::{
     ffi::c_void,
     io,
     sync::{
-        Arc, Mutex, OnceLock, PoisonError,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
         mpsc,
     },
@@ -59,12 +57,15 @@ const DEAD: Duration = Duration::from_secs(4);
 
 pub struct Windows {
     start: Instant,
+    /// O tom de costume de quem fala, em Hz, para cada abertura do microfone já começar certa.
+    usual: Arc<AtomicU32>,
 }
 
 impl Windows {
     pub fn new() -> Self {
         Self {
             start: Instant::now(),
+            usual: Arc::default(),
         }
     }
 }
@@ -250,44 +251,59 @@ impl Audio for Windows {
     }
 
     fn start_with_windows(&self, on: bool) -> io::Result<()> {
-        let program = start_command(&std::env::current_exe()?);
-        let system = system::Windows;
-        // Com o Modo Monstro ligado, o programa já abre.
-        let opens = system.read(&startup())?.as_ref() == Some(&program);
-        let slot = Slot::User {
-            key: RUN.to_owned(),
-            name: OWN_NAME.to_owned(),
-        };
-        system.write(&slot, (on && !opens).then_some(&program))
+        program::start_with_windows(on)
     }
 
-    fn open(&self, route: &Route, sound: Sound) -> io::Result<Box<dyn Stream>> {
-        let shared = Arc::new(Shared::default());
-        let (ready, answer) = mpsc::channel();
-        let (route, theirs) = (route.clone(), Arc::clone(&shared));
-        let thread = thread::Builder::new()
-            .name("voz".into())
-            .spawn(move || carry(&route, sound, &theirs, &ready))?;
-        let live = Live {
-            shared,
-            thread: Some(thread),
+    fn open(&self, route: &Route, mix: Mix) -> io::Result<Box<dyn Stream>> {
+        let (route, usual) = (route.clone(), Arc::clone(&self.usual));
+        let live = Live::start(mix, move |shared, ready| {
+            carry(&route, &usual, shared, ready)
+        })?;
+        Ok(Box::new(live))
+    }
+
+    fn record(&self, mic: &str, seconds: usize) -> io::Result<Box<dyn Recording>> {
+        let mic = mic.to_owned();
+        let none = Mix {
+            sound: Default::default(),
+            clean: false,
         };
-        // Um fone sem fio leva alguns segundos para abrir o microfone.
-        match answer.recv_timeout(Duration::from_secs(8)) {
-            Ok(Ok(())) => Ok(Box::new(live)),
-            Ok(Err(error)) => Err(explain(error)),
-            Err(_) => Err(io::Error::other("o aparelho de som não respondeu")),
-        }
+        let live = Live::start(none, move |shared, ready| {
+            write_down(&mic, seconds * RATE, shared, ready);
+        })?;
+        Ok(Box::new(live))
+    }
+
+    fn play(&self, speaker: &str, phrase: Arc<[f32]>, mix: Mix) -> io::Result<Box<dyn Stream>> {
+        let (speaker, usual) = (speaker.to_owned(), Arc::clone(&self.usual));
+        let live = Live::start(mix, move |shared, ready| {
+            say_again(&speaker, &phrase, &usual, shared, ready);
+        })?;
+        Ok(Box::new(live))
     }
 }
 
 /// O que a linha da voz e o resto do programa dividem.
-#[derive(Default)]
 struct Shared {
     stop: AtomicBool,
     dead: AtomicBool,
     level: AtomicU32,
-    sound: Mutex<Option<Sound>>,
+    mix: Mutex<Mix>,
+    /// A frase que está sendo gravada.
+    said: Mutex<Vec<f32>>,
+}
+
+/// Avisa quem pediu que os aparelhos abriram, ou por que não.
+type Ready = mpsc::Sender<windows::core::Result<()>>;
+
+impl Shared {
+    /// O volume de um bloco. Desce devagar, para a boca na tela não piscar.
+    fn show(&self, block: &[f32]) {
+        let loudest = block.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
+        let before = f32::from_bits(self.level.load(Relaxed));
+        let level = loudest.min(1.0).max(before * 0.93);
+        self.level.store(level.to_bits(), Relaxed);
+    }
 }
 
 struct Live {
@@ -295,10 +311,67 @@ struct Live {
     thread: Option<JoinHandle<()>>,
 }
 
+impl Live {
+    /// Abre uma linha só para `work` e espera os aparelhos responderem.
+    fn start(mix: Mix, work: impl FnOnce(&Shared, &Ready) + Send + 'static) -> io::Result<Self> {
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            dead: AtomicBool::new(false),
+            level: AtomicU32::new(0),
+            mix: Mutex::new(mix),
+            said: Mutex::default(),
+        });
+        let (ready, answer) = mpsc::channel();
+        let theirs = Arc::clone(&shared);
+        let thread = thread::Builder::new().name("voz".into()).spawn(move || {
+            enter();
+            work(&theirs, &ready);
+            theirs.dead.store(true, Relaxed);
+        })?;
+        let live = Self {
+            shared,
+            thread: Some(thread),
+        };
+        // Um fone sem fio leva alguns segundos para abrir o microfone.
+        match answer.recv_timeout(Duration::from_secs(8)) {
+            Ok(Ok(())) => Ok(live),
+            Ok(Err(error)) => Err(explain(error)),
+            Err(_) => Err(io::Error::other("o aparelho de som não respondeu")),
+        }
+    }
+
+    fn end(&mut self) {
+        self.shared.stop.store(true, Relaxed);
+        if let Some(thread) = self.thread.take() {
+            // Espera devolver os aparelhos, mas nunca prende o programa em um driver travado.
+            let start = Instant::now();
+            while !thread.is_finished() && start.elapsed() < Duration::from_secs(2) {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+impl Recording for Live {
+    fn level(&self) -> f32 {
+        Stream::level(self)
+    }
+    fn is_alive(&self) -> bool {
+        Stream::is_alive(self)
+    }
+    fn finish(mut self: Box<Self>) -> Vec<f32> {
+        self.end();
+        std::mem::take(&mut *lock(&self.shared.said))
+    }
+}
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Stream for Live {
-    fn set(&self, sound: Sound) {
-        let next = &self.shared.sound;
-        *next.lock().unwrap_or_else(PoisonError::into_inner) = Some(sound);
+    fn set(&self, mix: Mix) {
+        *lock(&self.shared.mix) = mix;
     }
     fn level(&self) -> f32 {
         f32::from_bits(self.shared.level.load(Relaxed))
@@ -310,14 +383,7 @@ impl Stream for Live {
 
 impl Drop for Live {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Relaxed);
-        if let Some(thread) = self.thread.take() {
-            // Espera devolver os aparelhos, mas nunca prende o programa em um driver travado.
-            let start = Instant::now();
-            while !thread.is_finished() && start.elapsed() < Duration::from_secs(2) {
-                thread::sleep(Duration::from_millis(5));
-            }
-        }
+        self.end();
     }
 }
 
@@ -469,20 +535,31 @@ impl Mouth {
         }
     }
 
+    /// Quantas amostras ainda não tocaram.
+    fn waiting(&self) -> windows::core::Result<usize> {
+        // SAFETY: só pergunta ao cliente, que está vivo.
+        Ok(unsafe { self.client.GetCurrentPadding() }? as usize)
+    }
+
     fn say(&mut self, block: &[f32; BLOCK]) -> windows::core::Result<()> {
+        let waiting = self.waiting()?;
+        let step = self.pace.next(waiting);
+        let frames = step.silence + step.samples;
+        if frames == 0 || waiting + frames > self.room {
+            return Ok(());
+        }
+        let silence = std::iter::repeat_n(0.0, step.silence);
+        self.put(frames, silence.chain(stretch(block, step.samples)))
+    }
+
+    /// Põe `frames` amostras na fila, que precisa ter lugar para elas.
+    fn put(&self, frames: usize, sound: impl Iterator<Item = f32>) -> windows::core::Result<()> {
         // SAFETY: escreve só no pedaço pedido, que tem duas amostras por quadro.
         unsafe {
-            let waiting = self.client.GetCurrentPadding()? as usize;
-            let step = self.pace.next(waiting);
-            let frames = step.silence + step.samples;
-            if frames == 0 || waiting + frames > self.room {
-                return Ok(());
-            }
             let data = self.render.GetBuffer(frames as u32)?.cast::<[f32; 2]>();
             let out = std::slice::from_raw_parts_mut(data, frames);
-            let (silence, voice) = out.split_at_mut(step.silence);
-            silence.fill([0.0; 2]);
-            for (out, x) in voice.iter_mut().zip(stretch(block, step.samples)) {
+            out.fill([0.0; 2]);
+            for (out, x) in out.iter_mut().zip(sound) {
                 *out = [x; 2];
             }
             self.render.ReleaseBuffer(frames as u32, 0)
@@ -498,49 +575,50 @@ fn device(id: &str) -> windows::core::Result<IMMDevice> {
     }
 }
 
-/// Leva a voz até pedirem para parar ou um aparelho sumir.
-fn carry(
-    route: &Route,
-    sound: Sound,
-    shared: &Shared,
-    ready: &mpsc::Sender<windows::core::Result<()>>,
-) {
-    enter();
-    let open = || {
-        let ear = Ear::open(&route.mic)?;
-        let mouths = route.to.iter().map(|id| Mouth::open(id)).collect();
-        let mouths: Vec<Mouth> = windows::core::Result::from(mouths)?;
-        // SAFETY: o cliente acabou de ser preparado.
-        unsafe { ear.client.Start() }?;
-        windows::core::Result::Ok((ear, mouths))
-    };
-    let (ear, mut mouths) = match open() {
-        Ok(opened) => opened,
-        Err(error) => {
-            let _ = ready.send(Err(error));
-            return;
-        }
-    };
-    if ready.send(Ok(())).is_err() {
-        return;
-    }
-    let _priority = Priority::new();
-    if let Err(error) = pass(&ear, &mut mouths, sound, shared) {
-        tracing::warn!("a voz parou: {error}");
-    }
-    shared.dead.store(true, Relaxed);
+/// A voz de uma pessoa: limpa o barulho, muda o som e lembra o tom de costume.
+struct Voicer<'a> {
+    cleaner: Cleaner,
+    changer: Changer,
+    usual: &'a AtomicU32,
 }
 
-fn pass(
+impl<'a> Voicer<'a> {
+    fn new(mix: Mix, usual: &'a AtomicU32) -> Self {
+        let known = Some(f32::from_bits(usual.load(Relaxed))).filter(|hz| *hz > 0.0);
+        Self {
+            cleaner: Cleaner::new(mix.clean),
+            changer: Changer::new(mix.sound, known),
+            usual,
+        }
+    }
+    fn process(&mut self, block: &mut [f32; BLOCK], mix: Mix) {
+        self.changer.set(mix.sound);
+        self.cleaner.process(block, mix.clean);
+        self.changer.process(block);
+        if let Some(hz) = self.changer.usual() {
+            self.usual.store(hz.to_bits(), Relaxed);
+        }
+    }
+}
+
+/// Diz a quem pediu se abriu. `None`: não abriu, ou ninguém espera mais.
+fn opened<T>(ready: &Ready, result: windows::core::Result<T>) -> Option<T> {
+    let (answer, opened) = match result {
+        Ok(opened) => (Ok(()), Some(opened)),
+        Err(error) => (Err(error), None),
+    };
+    ready.send(answer).ok()?;
+    opened
+}
+
+/// Chama `each` com cada bloco do microfone, até pedirem para parar, ele sumir ou `each` devolver `false`.
+fn hear(
     ear: &Ear,
-    mouths: &mut [Mouth],
-    sound: Sound,
     shared: &Shared,
+    mut each: impl FnMut(&mut [f32; BLOCK]) -> windows::core::Result<bool>,
 ) -> windows::core::Result<()> {
-    let mut changer = Changer::new(sound);
     let mut heard: Vec<f32> = Vec::with_capacity(RATE);
     let mut last = Instant::now();
-    let mut level = 0.0_f32;
     while !shared.stop.load(Relaxed) {
         // SAFETY: o aviso vive tanto quanto `ear`.
         let woke = unsafe { WaitForSingleObject(ear.event.0, 200) };
@@ -550,24 +628,107 @@ fn pass(
         } else if last.elapsed() > DEAD {
             return Ok(());
         }
-        if let Ok(mut next) = shared.sound.try_lock()
-            && let Some(sound) = next.take()
-        {
-            changer.set(sound);
-        }
         let (blocks, _) = heard.as_chunks_mut::<BLOCK>();
         let done = blocks.as_flattened().len();
         for block in blocks {
-            let loudest = block.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
-            // Desce devagar, para a barrinha não piscar.
-            level = loudest.min(1.0).max(level * 0.93);
-            changer.process(block);
-            for mouth in &mut *mouths {
-                mouth.say(block)?;
+            shared.show(block);
+            if !each(block)? {
+                return Ok(());
             }
         }
         heard.drain(..done);
-        shared.level.store(level.to_bits(), Relaxed);
     }
     Ok(())
+}
+
+/// Leva a voz até pedirem para parar ou um aparelho sumir.
+fn carry(route: &Route, usual: &AtomicU32, shared: &Shared, ready: &Ready) {
+    let open = || {
+        let ear = Ear::open(&route.mic)?;
+        let mouths = route.to.iter().map(|id| Mouth::open(id)).collect();
+        let mouths: Vec<Mouth> = windows::core::Result::from(mouths)?;
+        // SAFETY: o cliente acabou de ser preparado.
+        unsafe { ear.client.Start() }?;
+        windows::core::Result::Ok((ear, mouths))
+    };
+    let Some((ear, mut mouths)) = opened(ready, open()) else {
+        return;
+    };
+    let _priority = Priority::new();
+    let mut voicer = Voicer::new(*lock(&shared.mix), usual);
+    let passed = hear(&ear, shared, |block| {
+        let mix = *lock(&shared.mix);
+        voicer.process(block, mix);
+        for mouth in &mut mouths {
+            mouth.say(block)?;
+        }
+        Ok(true)
+    });
+    if let Err(error) = passed {
+        tracing::warn!("a voz parou: {error}");
+    }
+}
+
+/// Anota o que a pessoa diz, por no máximo `most` amostras.
+fn write_down(mic: &str, most: usize, shared: &Shared, ready: &Ready) {
+    let open = || {
+        let ear = Ear::open(mic)?;
+        // SAFETY: o cliente acabou de ser preparado.
+        unsafe { ear.client.Start() }?;
+        windows::core::Result::Ok(ear)
+    };
+    let Some(ear) = opened(ready, open()) else {
+        return;
+    };
+    let result = hear(&ear, shared, |block| {
+        let mut said = lock(&shared.said);
+        said.extend_from_slice(block);
+        Ok(said.len() < most)
+    });
+    if let Err(error) = result {
+        tracing::warn!("a gravação parou: {error}");
+    }
+}
+
+/// Toca uma frase gravada, mudada, e o eco que sobra dela.
+fn say_again(speaker: &str, phrase: &[f32], usual: &AtomicU32, shared: &Shared, ready: &Ready) {
+    /// O eco de uma catedral leva uns segundos. Em blocos.
+    const TAIL: usize = 400;
+    /// Depois deste tempo sem som, não vem mais eco nenhum.
+    const QUIET: usize = 40;
+    /// Quanto fica na fila: aqui não há pressa, e uma travada do PC não corta a frase.
+    const AHEAD: usize = 6 * BLOCK;
+    let Some(mouth) = opened(ready, Mouth::open(speaker)) else {
+        return;
+    };
+    let _priority = Priority::new();
+    let mut voicer = Voicer::new(*lock(&shared.mix), usual);
+    let silence = [0.0; BLOCK];
+    let (blocks, _) = phrase.as_chunks::<BLOCK>();
+    let mut quiet = 0;
+    let mut say = || {
+        for (i, block) in blocks.iter().chain([&silence; TAIL]).enumerate() {
+            // A caixa de som dita o ritmo.
+            while mouth.waiting()? > AHEAD {
+                if shared.stop.load(Relaxed) {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(3));
+            }
+            let mut block = *block;
+            shared.show(&block);
+            let mix = *lock(&shared.mix);
+            voicer.process(&mut block, mix);
+            mouth.put(BLOCK, block.into_iter())?;
+            let heard = i < blocks.len() || block.iter().any(|x| x.abs() > 1e-3);
+            quiet = if heard { 0 } else { quiet + 1 };
+            if quiet > QUIET {
+                break;
+            }
+        }
+        windows::core::Result::Ok(())
+    };
+    if let Err(error) = say() {
+        tracing::warn!("a frase parou: {error}");
+    }
 }

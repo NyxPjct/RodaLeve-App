@@ -1,19 +1,20 @@
 [package]
-name = "rodaleve-app"
-description = "Deixa os jogos mais leves em PCs fracos e muda a sua voz neles"
+name = "smoothvoicer-app"
+description = "Muda a sua voz nos jogos e nas conversas"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "SmothRunVoice"
+name = "SmoothVoicer"
 path = "src/main.rs"
 
 [dependencies]
-rodaleve-core = { path = "../../crates/core" }
+smoothvoicer-core = { path = "../../crates/core" }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"

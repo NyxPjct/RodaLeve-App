@@ -1,21 +1,8 @@
-//! Lógica do Smoth RunVoice, sem interface.
-pub mod cores;
-pub mod crash;
-pub mod desk;
+//! Lógica do SmoothVoicer, sem interface.
+pub mod before;
 pub mod download;
-pub mod edit;
-pub mod engine;
-pub mod events;
-pub mod exam;
-pub mod facts;
-pub mod games;
-pub mod guard;
-pub mod hardware;
-pub mod light;
-pub mod monster;
-pub mod process;
+pub mod program;
 pub mod session;
-pub mod system;
+pub mod store;
 pub mod update;
-pub mod verdict;
 pub mod voice;
