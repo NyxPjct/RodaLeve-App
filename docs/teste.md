@@ -31,7 +31,7 @@ O SmoothVoicer foi testado em um Windows na nuvem, com microfone de mentira. Est
 2. Clique em **Atualizar agora**. O SmoothVoicer fecha, instala e abre de novo sozinho.
 3. Confira se o número da versão mudou e se as suas vozes continuam lá.
 
-Quem vem do Smoth RunVoice com o Modo Monstro ligado: confira se sobrou só o SmoothVoicer e se os gráficos dos jogos
+Quem vem do Smoth RunVoice baixa e instala uma vez pela página de versões. Com o Modo Monstro ligado, confira se sobrou só o SmoothVoicer e se os gráficos dos jogos
 voltaram ao que eram antes dele.
 
 ## O que anotar

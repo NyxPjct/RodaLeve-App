@@ -282,7 +282,7 @@ pub fn open_link(link: Link) -> Reply<()> {
     let address = match link {
         Link::Cable => cable::PAGE,
         Link::MicSettings => "ms-settings:privacy-microphone",
-        Link::Project => "https://github.com/NyxPjct/RodaLeve-App",
+        Link::Project => "https://github.com/NyxPjct/SmoothVoicer",
     };
     Command::new("explorer.exe")
         .arg(address)

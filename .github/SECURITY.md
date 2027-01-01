@@ -2,11 +2,11 @@
 
 ## Versões cuidadas
 
-Só a [versão mais nova](https://github.com/NyxPjct/RodaLeve-App/releases/latest) recebe correção. O próprio SmoothVoicer avisa quando ela sai.
+Só a [versão mais nova](https://github.com/NyxPjct/SmoothVoicer/releases/latest) recebe correção. O próprio SmoothVoicer avisa quando ela sai.
 
 ## Achou uma falha?
 
-Conte em particular, pelo [aviso privado](https://github.com/NyxPjct/RodaLeve-App/security/advisories/new) deste repositório, e não em uma issue. Diga a
+Conte em particular, pelo [aviso privado](https://github.com/NyxPjct/SmoothVoicer/security/advisories/new) deste repositório, e não em uma issue. Diga a
 versão, o que acontece e como repetir.
 
 ## O que o SmoothVoicer faz com o seu PC
@@ -22,4 +22,4 @@ versão, o que acontece e como repetir.
 - Confere cada programa baixado antes de abrir. O microfone virtual tem versão fixa e é baixado de novo a cada vez. O
   instalador novo precisa ser igual ao que o GitHub registrou quando a versão foi publicada.
 - O instalador não tem assinatura paga, então o Windows pode avisar que não conhece o programa. Baixe só pela página
-  de [versões](https://github.com/NyxPjct/RodaLeve-App/releases).
+  de [versões](https://github.com/NyxPjct/SmoothVoicer/releases).

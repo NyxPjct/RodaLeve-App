@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct Source {
     latest: String,
-    files: String,
+    site: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +32,8 @@ pub struct News {
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    /// A página da versão, no endereço que o repositório tem hoje.
+    html_url: String,
     body: Option<String>,
     assets: Vec<Asset>,
 }
@@ -52,8 +54,17 @@ impl Source {
     pub fn new(api: &str, site: &str, repository: &str) -> Self {
         Self {
             latest: format!("{api}/repos/{repository}/releases/latest"),
-            files: format!("{site}/{repository}/releases/download/"),
+            site: format!("{site}/"),
         }
+    }
+
+    /// Onde ficam os arquivos da versão desta página. O repositório pode ter mudado de nome depois que este
+    /// programa foi montado: o GitHub responde pelo nome velho, mas com os endereços novos.
+    fn files(&self, page: &str) -> Option<String> {
+        let (repository, _) = page
+            .strip_prefix(&self.site)?
+            .split_once("/releases/tag/")?;
+        Some(format!("{}{repository}/releases/download/", self.site))
     }
 
     /// O repositório em que esta versão foi montada. `None`: foi montada fora dele.
@@ -95,13 +106,16 @@ pub async fn newer(source: &Source, current: &str) -> Result<Option<News>, Updat
     if number(current).is_some_and(|current| found <= current) {
         return Ok(None);
     }
+    let files = source
+        .files(&release.html_url)
+        .ok_or(UpdateError::BadRelease)?;
     let package = release
         .assets
         .into_iter()
         .find(|asset| asset.name == INSTALLER)
         .and_then(|asset| {
             let url = asset.browser_download_url;
-            let inside = url.strip_prefix(&source.files)?;
+            let inside = url.strip_prefix(&files)?;
             let sha256 = asset.digest?.strip_prefix("sha256:")?.to_owned();
             (!inside.contains("..")).then(|| Package {
                 url,

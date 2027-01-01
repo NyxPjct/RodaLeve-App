@@ -4,7 +4,7 @@ Não precisa saber programar. O que mais ajuda é testar no seu PC e contar o qu
 
 ## Contar um problema ou dar uma ideia
 
-Abra uma [issue](https://github.com/NyxPjct/RodaLeve-App/issues/new/choose) e siga o modelo. Antes de colar o diário do programa, veja se ele não tem
+Abra uma [issue](https://github.com/NyxPjct/SmoothVoicer/issues/new/choose) e siga o modelo. Antes de colar o diário do programa, veja se ele não tem
 o seu nome ou outra coisa que você não quer mostrar: as pastas do Windows costumam ter o nome do usuário.
 
 Problema de segurança não vai em issue. Veja a [política de segurança](SECURITY.md).

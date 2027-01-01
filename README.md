@@ -3,8 +3,8 @@
 A free, open-source voice changer for Windows. Your friends hear a monster, a radio host or a squirrel, in games and on
 Discord, while you talk into your own microphone. For Windows 10 and 11. The app itself is in Brazilian Portuguese.
 
-**[Download SmoothVoicer](https://github.com/NyxPjct/RodaLeve-App/releases/latest/download/SmoothVoicer-Setup.exe)**, or
-see [all versions](https://github.com/NyxPjct/RodaLeve-App/releases). Windows may say it doesn't recognize the app,
+**[Download SmoothVoicer](https://github.com/NyxPjct/SmoothVoicer/releases/latest/download/SmoothVoicer-Setup.exe)**, or
+see [all versions](https://github.com/NyxPjct/SmoothVoicer/releases). Windows may say it doesn't recognize the app,
 because it has no paid signature: click **More info**, then **Run anyway**. After that, it updates itself from the inside.
 
 ![The SmoothVoicer window: a big mouth for the chosen voice on the left, and a wall of voices on the right](docs/imagens/smoothvoicer.png)
@@ -47,7 +47,7 @@ checks the file before opening it.
 - The better your microphone, the better every voice sounds. Headphones keep the sound from going back into it.
 - Some games and servers have rules about voice changers. Check them, and don't use the app to pretend to be someone else.
 - It has been tested on real Windows machines in the cloud, with simulated microphones, and on few home PCs so far.
-  [Tell us how it went on yours](https://github.com/NyxPjct/RodaLeve-App/issues/new/choose).
+  [Tell us how it went on yours](https://github.com/NyxPjct/SmoothVoicer/issues/new/choose).
 
 ## What it changes on your PC
 
@@ -63,9 +63,12 @@ before you uninstall the app.
 ## Coming from Smoth RunVoice or RodaLeve
 
 Those were the names of this app until version 0.7.0, when it also had a **Modo Monstro** that changed Windows and the
-games to help weak PCs. SmoothVoicer is only a voice changer. Updating replaces the old app, puts back what Modo Monstro had
-changed, and keeps the voice you had picked. If a game is open at that moment, the app finishes putting things back later,
-by itself.
+games to help weak PCs. SmoothVoicer is only a voice changer.
+
+The update button inside those versions can't reach this one, because the project's address changed along with the name.
+Download SmoothVoicer once from the link at the top and install it: it replaces the old app, puts back what Modo Monstro
+had changed, and keeps the voice you had picked. If a game is open at that moment, the app finishes putting things back
+later, by itself.
 
 ## For developers
 
@@ -85,7 +88,7 @@ The Windows installer comes out of this command, inside `app`:
 npx tauri build
 ```
 
-Outside GitHub Actions, set `GITHUB_REPOSITORY=NyxPjct/RodaLeve-App` before building, so the app knows where to look for
+Outside GitHub Actions, set `GITHUB_REPOSITORY=NyxPjct/SmoothVoicer` before building, so the app knows where to look for
 new versions.
 
 More, in Portuguese: [how to help](.github/CONTRIBUTING.md), [how the voices work](docs/modificador-de-voz.md),

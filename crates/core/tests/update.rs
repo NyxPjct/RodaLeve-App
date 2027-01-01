@@ -44,6 +44,7 @@ impl Hub {
     fn release(&self, tag: &str) -> serde_json::Value {
         json!({
             "tag_name": tag,
+            "html_url": format!("{}/{REPO}/releases/tag/{tag}", self.server.uri()),
             "body": "- Mais rápido",
             "assets": [
                 { "name": "codigo.zip", "size": 1, "browser_download_url": "x", "digest": null },
@@ -94,6 +95,31 @@ async fn finds_a_newer_version_and_downloads_it() {
     let installer = news.download(&folder, |_, _| {}).await.unwrap();
     assert_eq!(fs::read(&installer).unwrap(), INSTALLER);
     assert_eq!(installer.extension().unwrap(), "exe");
+}
+
+/// O repositório mudou de nome depois que esta versão foi montada: o GitHub leva do nome velho para o novo.
+#[tokio::test]
+async fn a_renamed_repository_still_has_the_news() {
+    let hub = Hub::new().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/repos/{REPO}/releases/latest")))
+        .respond_with(ResponseTemplate::new(301).insert_header(
+            "location",
+            format!("{}/repositories/1/releases/latest", hub.server.uri()),
+        ))
+        .mount(&hub.server)
+        .await;
+    let release = hub.release("v9.0.0").to_string();
+    let renamed: serde_json::Value =
+        serde_json::from_str(&release.replace(REPO, "alguem/voz-nova")).unwrap();
+    Mock::given(method("GET"))
+        .and(header("user-agent", "SmoothVoicer"))
+        .and(path("/repositories/1/releases/latest"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(renamed))
+        .mount(&hub.server)
+        .await;
+    let news = update::newer(&hub.source(), "0.5.0").await.unwrap();
+    assert_eq!(news.unwrap().version, "9.0.0");
 }
 
 #[tokio::test]
@@ -154,6 +180,8 @@ async fn an_incomplete_or_strange_release_is_refused() {
         "{}/{REPO}/releases/download/../../../outro/x.exe",
         hub.server.uri()
     ));
+    let mut strange_page = hub.release("v9.0.0");
+    strange_page["html_url"] = json!("https://outro.exemplo/a/b/releases/tag/v9.0.0");
     let mut strange_tag = hub.release("ultima");
     strange_tag["body"] = json!(null);
     for (name, release) in [
@@ -162,6 +190,7 @@ async fn an_incomplete_or_strange_release_is_refused() {
         ("outro site", elsewhere),
         ("outro repositório", other_repository),
         ("sobe de pasta", climbing),
+        ("página de outro site", strange_page),
         ("número estranho", strange_tag),
     ] {
         let hub_now = MockServer::start().await;

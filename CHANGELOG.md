@@ -4,7 +4,9 @@ O texto de cada versão aparece dentro do app, em **O que mudou**.
 
 ## 1.0.0 (2027-01-01)
 
-**O Smoth RunVoice agora é o SmoothVoicer, e é só modificador de voz.** Atualizar troca o programa e os atalhos sozinho, e a voz que você usava continua escolhida.
+**O Smoth RunVoice agora é o SmoothVoicer, e é só modificador de voz.** Ele troca o programa e os atalhos sozinho, e a voz que você usava continua escolhida.
+
+**Vindo do Smoth RunVoice ou do RodaLeve, baixe e instale esta versão uma vez por aqui.** O endereço do projeto mudou junto com o nome, e o botão de atualizar das versões antigas não chega nele. Daqui em diante, o SmoothVoicer volta a se atualizar por dentro.
 
 - **38 vozes**, contra 9 antes. Entre as novas: Masculina sexy, Feminina suave, Locutor, Sussurro, Criança, Vovô, Demônio, Gigante, Zumbi, Bruxa, Alien, Ciborgue, 8 bits, Autotune, Coro, Megafone, Estádio e Debaixo d'água.
 - As vozes se ajustam a quem fala: o programa aprende o seu tom, e uma voz grave fica grave para qualquer pessoa.
@@ -13,8 +15,8 @@ O texto de cada versão aparece dentro do app, em **O que mudou**.
 - **Grave uma frase** e ouça como ela fica em cada voz, sem falar de novo.
 - O barulho do fundo, como teclado e ventilador, some enquanto você fala. Dá para desligar em Ajustes.
 - Visual novo: cada voz é uma boca, e a da voz escolhida fala junto com você.
-- **O Modo Monstro saiu.** A atualização devolve ao Windows e aos jogos o que ele tinha mudado. Se um jogo estiver aberto na hora, o SmoothVoicer termina depois, sozinho.
-- Depois de atualizar, a voz começa desligada. Abra o SmoothVoicer e clique em Ligar a voz.
+- **O Modo Monstro saiu.** A instalação devolve ao Windows e aos jogos o que ele tinha mudado. Se um jogo estiver aberto na hora, o SmoothVoicer termina depois, sozinho.
+- Depois dessa troca, a voz começa desligada. Abra o SmoothVoicer e clique em Ligar a voz.
 
 ## 0.7.0 (2026-12-31)
 

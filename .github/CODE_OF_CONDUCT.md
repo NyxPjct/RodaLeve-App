@@ -21,4 +21,4 @@ Quem cuida do projeto pode apagar comentários, fechar issues e bloquear quem n�
 issues, nos pull requests e em qualquer lugar em que alguém fale pelo projeto.
 
 Para avisar de um problema, use o **Report content** do GitHub, no menu do comentário, ou o
-[aviso privado](https://github.com/NyxPjct/RodaLeve-App/security/advisories/new) do repositório.
+[aviso privado](https://github.com/NyxPjct/SmoothVoicer/security/advisories/new) do repositório.

@@ -63,16 +63,21 @@ const whitest = () =>
   );
 
 const installer = readFileSync(newInstaller);
+/** O repositório mudou de nome depois da versão velha, e o GitHub leva do nome antigo para o novo. */
+const RENAMED = `${REPO}-novo`;
 const server = createServer((request, response) => {
   if (request.url === `/repos/${REPO}/releases/latest`) {
+    response.writeHead(301, { location: `${SITE}/repositories/1/releases/latest` }).end();
+  } else if (request.url === "/repositories/1/releases/latest") {
     response.end(
       JSON.stringify({
         tag_name: `v${newVersion}`,
+        html_url: `${SITE}/${RENAMED}/releases/tag/v${newVersion}`,
         body: "- Teste",
         assets: [
           {
             name: "SmoothVoicer-Setup.exe",
-            browser_download_url: `${SITE}/${REPO}/releases/download/v${newVersion}/SmoothVoicer-Setup.exe`,
+            browser_download_url: `${SITE}/${RENAMED}/releases/download/v${newVersion}/SmoothVoicer-Setup.exe`,
             digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
           },
         ],
