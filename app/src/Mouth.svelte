@@ -50,7 +50,7 @@
     {#if has(lips, "stubble")}
       <g fill="#2b0716" opacity="0.75">
         {#each STUBBLE as { turn, far } (turn)}
-          <circle cx={100 + Math.cos(turn) * (wide + 2) * far} cy={corner + 2 + Math.sin(turn) * (chin - corner + 6) * far} r="1.15" />
+          <circle cx={100 + Math.cos(turn) * (wide + 2) * far} cy={corner + 2 + Math.sin(turn) * (chin - corner + 6 + (far - 1.04) * 22)} r="1.15" />
         {/each}
       </g>
     {/if}
