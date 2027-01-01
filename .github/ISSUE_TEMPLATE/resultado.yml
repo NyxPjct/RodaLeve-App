@@ -1,32 +1,29 @@
 name: Testei no meu PC
-description: Conte se o jogo ficou melhor ou pior, ou como ficou a sua voz
+description: Conte como ficou a sua voz e o que os outros ouviram
 labels: [teste]
 body:
   - type: input
     id: jogo
     attributes:
-      label: Jogo e servidor
+      label: Em qual jogo ou programa?
     validations:
       required: true
-  - type: textarea
-    id: pc
+  - type: input
+    id: microfone
     attributes:
-      label: Seu PC
-      description: Placa de vídeo, processador e memória.
+      label: Seu microfone
+      placeholder: Headset USB
     validations:
       required: true
   - type: textarea
     id: resultado
     attributes:
       label: Como foi?
-      description: Se você mede os quadros por segundo, conte antes e depois, no mesmo lugar do mapa. Na voz, conte qual usou e o que os outros ouviram.
-      placeholder: |
-        Sem o Modo Monstro: 41 em média, 22 nas travadas
-        Com ele: 58 em média, 39 nas travadas
+      description: Diga quais vozes usou, o que os outros ouviram e se a voz atrasou ou falhou.
     validations:
       required: true
   - type: textarea
     id: resto
     attributes:
       label: Mais alguma coisa?
-      description: O que ficou bom, o que ficou feio, o que travou.
+      description: Que voz faltou, qual ficou ruim, o que travou.

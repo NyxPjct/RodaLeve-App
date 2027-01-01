@@ -124,7 +124,7 @@
       <path fill="#fff4e4" opacity="0.9" d="M{100 + wide * 0.5} {floor + 9}c-5 9 -5 20 0 22c5 -2 5 -13 0 -22Z" />
     {/if}
     {#if has(lips, "fork")}
-      <path fill="none" stroke="#ff5d73" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="M100 {floor + 5}v{chin - floor + 6}l-9 12M100 {chin + 11}l9 12" />
+      <path fill="none" stroke="#ff5d73" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="M100 {floor + 4}v{chin - floor - 4}l-8 9M100 {chin}l8 9" />
     {/if}
     {#if has(lips, "tusks")}
       <g fill="#fff4e4">
