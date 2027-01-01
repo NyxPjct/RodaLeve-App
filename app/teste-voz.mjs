@@ -15,9 +15,9 @@ const [installer, tool] = process.argv.slice(2).map((path) => resolve(path));
 const work = join(process.env.TEMP, "teste-voz");
 const VOICE = 110;
 /** Outro cabo da VB-Audio, com outro nome: o que toca na entrada dele sai na saída, como se fosse alguém falando. */
-const MIC = "Hi-Fi Cable Output (VB-Audio";
-const MOUTH = "Hi-Fi Cable Input (VB-Audio";
-const VIRTUAL = "CABLE Output (VB-Audio Virtual Cable)";
+/** O fim do nome é o mesmo nas duas pontas. O começo às vezes muda: "Hi-Fi Cable Input" ou só "Speakers". */
+const MIC = "VB-Audio Hi-Fi Cable";
+const VIRTUAL = "VB-Audio Virtual Cable";
 
 const som = (...rest) => execFileSync(tool, rest, { encoding: "utf8" }).trim();
 /** O nome do aparelho principal, o que os jogos usam. */
@@ -77,7 +77,7 @@ await run(async () => {
   mkdirSync(work, { recursive: true });
   await fakeMicrophone();
   const speakers = main("Out");
-  check(main("In").startsWith(MIC), `começa no microfone de verdade: ${main("In")}`);
+  check(main("In").includes(MIC), `começa no microfone de verdade: ${main("In")}`);
 
   execFileSync(installer, ["/S"]);
   // Na primeira vez, o WebView2 ainda está se preparando e às vezes não responde ao teste.
@@ -91,9 +91,9 @@ await run(async () => {
   say(`ok: ele instalou o microfone virtual: ${som("lista").includes(VIRTUAL)}`);
   await sleep(3000);
   check(main("Out") === speakers, `as caixas de som continuam as mesmas: ${main("Out")}`);
-  check(main("In").startsWith(MIC), "desligado, os jogos ouvem o microfone de verdade");
+  check(main("In").includes(MIC), "desligado, os jogos ouvem o microfone de verdade");
 
-  const mouth = spawn(tool, ["toca", MOUTH, String(VOICE), "600"], { stdio: "ignore" });
+  const mouth = spawn(tool, ["toca", MIC, String(VOICE), "600"], { stdio: "ignore" });
   try {
     await sleep(1000);
     const pure = heard(3, MIC);
@@ -122,7 +122,7 @@ await run(async () => {
     say("ok: gravou uma frase e ouviu em outra voz");
 
     await until("ligar", 20, () => click("Ligar a voz"));
-    await until("o microfone virtual virar o principal", 20, () => main("In") === VIRTUAL);
+    await until("o microfone virtual virar o principal", 20, () => main("In").includes(VIRTUAL));
     say("ok: ligado, os jogos ouvem o microfone virtual");
     check(startup().includes("--quieto"), "e ele abre com o Windows");
     for (const [name, lowest, highest] of [
@@ -152,17 +152,17 @@ await run(async () => {
     listening.kill();
 
     press(CTRL, ALT, F9);
-    await until("o atalho desligar a voz", 20, () => main("In").startsWith(MIC));
+    await until("o atalho desligar a voz", 20, () => main("In").includes(MIC));
     press(CTRL, ALT, F9);
-    await until("o atalho ligar de novo", 20, () => main("In") === VIRTUAL);
+    await until("o atalho ligar de novo", 20, () => main("In").includes(VIRTUAL));
     say("ok: o atalho liga e desliga sem passar pela janela");
 
     shell(`Stop-Process -Id ${id} -Force`);
-    await until("o microfone voltar depois de o programa cair", 20, () => main("In").startsWith(MIC));
+    await until("o microfone voltar depois de o programa cair", 20, () => main("In").includes(MIC));
     say("ok: se o programa cair, o microfone de verdade volta");
 
     open();
-    await until("ligar de novo sozinho", 40, () => main("In") === VIRTUAL);
+    await until("ligar de novo sozinho", 40, () => main("In").includes(VIRTUAL));
     // É o aviso que o Windows manda ao desligar.
     shell(`
       Add-Type 'using System; using System.Runtime.InteropServices; public class End {
@@ -171,12 +171,12 @@ await run(async () => {
       $window = [End]::FindWindow('SmoothVoicerFimDaSessao', 'SmoothVoicer'); $r = [IntPtr]::Zero
       if ($window -eq [IntPtr]::Zero) { throw 'sem a janela do aviso' }
       [void][End]::SendMessageTimeout($window, 0x16, [IntPtr]1, [IntPtr]::Zero, 0, 5000, [ref]$r)`);
-    check(main("In").startsWith(MIC), "ao desligar o PC, o microfone de verdade volta na hora");
+    check(main("In").includes(MIC), "ao desligar o PC, o microfone de verdade volta na hora");
     await until("o programa sair", 20, () => running().length === 0);
 
     open();
     await until("desligar", 60, () => click("Desligar a voz"));
-    await until("o microfone voltar", 20, () => main("In").startsWith(MIC));
+    await until("o microfone voltar", 20, () => main("In").includes(MIC));
     check(!startup(), "desligado, o microfone de verdade volta e ele não abre mais com o Windows");
   } finally {
     mouth.kill();
@@ -185,8 +185,8 @@ await run(async () => {
   await until("os ajustes", 20, () => click("Ajustes"));
   await until("o botão de tirar", 20, () => click("Tirar do PC"));
   await until("tirar o microfone virtual", 20, () => click("Tirar mesmo"));
-  await until("ele sair do PC", 90, () => !som("lista").includes("VB-Audio Virtual Cable"));
+  await until("ele sair do PC", 90, () => !som("lista").includes(VIRTUAL));
   await until("a tela saber", 20, async () => (await text()).includes("Falta o microfone virtual"));
-  check(main("In").startsWith(MIC), "ele tirou o microfone virtual, e o de verdade continua");
+  check(main("In").includes(MIC), "ele tirou o microfone virtual, e o de verdade continua");
   await uninstall();
 });

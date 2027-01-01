@@ -116,6 +116,7 @@ await run(async () => {
   );
 
   await uninstall();
-  check(!listed() && !startup(), "desinstalado, não sobra nada na lista nem na inicialização");
+  // O programa some antes: o desinstalador ainda está limpando o resto.
+  await until("a lista de programas e a inicialização ficarem sem ele", 30, () => !listed() && !startup());
   say(`ok: quem vem da ${oldVersion} fica só com o SmoothVoicer`);
 });
