@@ -21,7 +21,7 @@ export function explain(reason: unknown): string {
   const known = typeof reason === "object" && reason !== null && "code" in reason;
   const { code, detail } = known ? (reason as Problem) : { code: "other", detail: String(reason) };
   const problems: Record<string, string> = words().problems;
-  return (problems[code] ?? words().problems.other).replace("{}", detail ?? code);
+  return (problems[code] ?? words().problems.other).replace("{}", () => detail ?? code);
 }
 
 /** As novidades vêm nas duas línguas, uma embaixo da outra. As de antes da 1.1.0 só têm a primeira. */

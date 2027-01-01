@@ -32,8 +32,8 @@ O pior defeito possível é a pessoa ficar sem microfone. As regras:
 
 ## As vozes
 
-Cada voz é uma receita em `crates/core/src/voice/cast.rs`, com números que `sound.rs` explica. O nome, a cor e a boca dela
-ficam em `app/src/cast.ts`.
+Cada voz é uma receita em `crates/core/src/voice/cast.rs`, com números que `sound.rs` explica. A cor e a boca dela ficam
+em `app/src/cast.ts`, e o nome, em português e em inglês, em `app/src/words`.
 
 - **O tom e a garganta mudam separados.** Só o tom deixaria uma voz grossa parecendo gravação lenta.
 - **Voz de alguém tem um tom de chegada, e não uma distância.** O programa aprende em que tom a pessoa costuma falar e leva

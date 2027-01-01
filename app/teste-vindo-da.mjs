@@ -102,8 +102,10 @@ await run(async () => {
   const left = changes(before, windows());
   check(left.length === 0, `o Windows voltou ao que era${left.length ? `, menos: ${left.join("; ")}` : ""}`);
   await until("ele abrir", 60, () => running().length === 1);
-  await until("a janela mostrar a versão", 60, async () => (await text()).includes(`Versão ${newVersion}`));
-  if (oldName !== "RodaLeve") check((await onStage()) === "Monstro", "a voz escolhida continua a mesma");
+  // Quem já usava o modificador de voz continua em português. Para os outros, vale a língua do Windows: aqui, inglês.
+  const word = oldName === "RodaLeve" ? "Version" : "Versão";
+  await until("a janela mostrar a versão", 60, async () => (await text()).includes(`${word} ${newVersion}`));
+  if (oldName !== "RodaLeve") check((await onStage()) === "Monstro", "a voz escolhida e o português continuam");
 
   check(!existsSync(records), "sem as anotações do velho");
   check(!existsSync(dirname(oldProgram)), "o programa velho saiu do PC");

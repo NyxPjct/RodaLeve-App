@@ -24,7 +24,8 @@ cd app && npm ci && npm test
 - `crates/core` tem tudo o que não é tela. `app` tem a janela.
 - Escreva um teste que falha antes de consertar um problema.
 - Rode `cargo fmt` e `cargo clippy --all-targets -- -D warnings`.
-- Os textos do programa são em português simples, sem palavra técnica quando dá para evitar.
+- Os textos do programa são simples, sem palavra técnica quando dá para evitar. Ficam em `app/src/words`: `pt.ts` em
+  português e `en.ts` em inglês. Mude sempre os dois. Um teste acusa frase escrita fora deles.
 
 ## O que não entra
 
@@ -36,5 +37,6 @@ cd app && npm ci && npm test
 ## Lançar uma versão
 
 1. Mude a versão em `Cargo.toml`. É o único lugar.
-2. Escreva o que mudou no topo do `CHANGELOG.md`, com o mesmo número.
+2. Escreva o que mudou no topo do `CHANGELOG.md`, com o mesmo número: em português e, embaixo de `### English`, em inglês.
+   O app mostra o texto puro, então não use negrito.
 3. Junte na `main`. O GitHub testa, monta o instalador e publica. O SmoothVoicer de cada pessoa avisa sozinho.

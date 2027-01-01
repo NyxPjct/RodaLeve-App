@@ -1,5 +1,6 @@
 // Usa o SmoothVoicer como uma pessoa usaria, em um Windows de verdade: instala uma versão velha, clica em
-// "Atualizar agora", confere se a nova abriu sozinha com a mesma voz e desinstala.
+// "Atualizar agora", confere se a nova abriu sozinha com a mesma voz e a mesma língua e desinstala.
+// O Windows do GitHub é em inglês, então o programa abre em inglês.
 //
 //   node teste-windows.mjs <instalador velho> <instalador novo> <versão nova>
 //
@@ -11,7 +12,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  check, click, close, data, installed, onStage, open, pick, run, running, say, shell, text, uninstall, until,
+  check, click, close, data, inWindow, installed, onStage, open, pick, run, running, say, shell, text, uninstall, until,
 } from "./teste-apoio.mjs";
 
 const [oldInstaller, newInstaller, newVersion] = process.argv.slice(2);
@@ -73,7 +74,7 @@ const server = createServer((request, response) => {
       JSON.stringify({
         tag_name: `v${newVersion}`,
         html_url: `${SITE}/${RENAMED}/releases/tag/v${newVersion}`,
-        body: "- Teste",
+        body: "- Teste\n\n### English\n\n- Only in English",
         assets: [
           {
             name: "SmoothVoicer-Setup.exe",
@@ -104,10 +105,17 @@ await run(async () => {
   await close();
   open();
   const start = Date.now();
-  await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Versão ${newVersion} pronta`));
+  await until("a janela mostrar a versão nova", 60, async () => (await text()).includes(`Version ${newVersion} is ready`));
   say(`ok: a janela abriu e avisou da versão ${newVersion} em ${Math.round((Date.now() - start) / 1000)} s`);
   const old = running();
   check(old.length === 1, "um SmoothVoicer aberto");
+
+  const notes = () => inWindow(`document.querySelector("details p").textContent`);
+  check((await notes()) === "- Only in English", "em um Windows em inglês, ele abre em inglês, com as novidades em inglês");
+  await until("o botão da língua responder", 30, () => click("Português"));
+  await until("a tela ficar em português", 10, async () => (await text()).includes(`Versão ${newVersion} pronta`));
+  check((await notes()) === "- Teste", "as novidades também trocam de língua");
+  check(settings().language === "pt", "a língua escolhida fica guardada");
 
   await until("o cartaz responder", 30, () => pick("Monstro"));
   await until("a voz ir para o palco", 10, async () => (await onStage()) === "Monstro");
@@ -121,13 +129,16 @@ await run(async () => {
   check(running().includes(reopened), "ele continua aberto depois de atualizar");
 
   await until("a versão nova mostrar o número dela", 60, async () => (await text()).includes(`Versão ${newVersion}`));
-  check((await onStage()) === "Monstro", "a voz escolhida continua a mesma");
+  check((await onStage()) === "Monstro", "a voz escolhida e a língua continuam as mesmas");
   // Aqui é o GitHub de verdade.
   await until("procurar de novo", 60, () => click("Procurar atualização"));
   const answer = await until("o GitHub responder", 60, async () =>
     (await text()).match(/Você já está na versão mais nova\.|Versão \S+ pronta|Não consegui procurar.*/)?.[0],
   );
   check(!answer.startsWith("Não"), `o GitHub de verdade respondeu: ${answer}`);
+  await until("voltar para o inglês", 30, () => click("English"));
+  await until("a tela ficar em inglês", 10, async () => (await onStage()) === "Monster");
+  say("ok: e volta para o inglês");
   await uninstall();
 });
 server.close();
