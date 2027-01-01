@@ -125,21 +125,22 @@ await run(async () => {
     await until("o microfone virtual virar o principal", 20, () => main("In") === VIRTUAL);
     say("ok: ligado, os jogos ouvem o microfone virtual");
     check(startup().includes("--quieto"), "e ele abre com o Windows");
-    const many = (label, times) => {
-      for (let i = 0; i < times; i++) console.log(`BURACO ${label} | ${heard(5).answer}`);
-    };
-    check(await pick("Normal"), "Normal");
-    await sleep(1000);
-    heard(3);
-    many("com o programa", 12);
-    await until("desligar", 20, () => click("Desligar a voz"));
-    await sleep(3000);
-    const direct = spawn(tool, ["toca", "CABLE Input (VB-Audio Virtual Cable)", "110", "100"], { stdio: "ignore" });
-    await sleep(1500);
-    many("direto no cabo", 12);
-    direct.kill();
-    await until("ligar de novo", 20, () => click("Ligar a voz"));
-    await sleep(1000);
+    for (const [name, lowest, highest] of [
+      ["Normal", 107, 113],
+      ["Masculina sexy", 75, 100],
+      ["Feminina suave", 180, 230],
+      ["Grave", 82, 93],
+      ["Monstro", 50, 75],
+      ["Esquilo", 350, 500],
+      ["Robô", 105, 115],
+    ]) {
+      check(await pick(name), `o cartaz da voz "${name}"`);
+      await sleep(1000);
+      // A primeira gravação acorda o microfone. O que vale é o que vem depois.
+      heard(3);
+      const { answer, volume, tone } = heard();
+      check(volume > 0.02 && tone >= lowest && tone <= highest, `voz "${name}": de ${VOICE} Hz para ${tone} (${answer})`);
+    }
     const listening = spawn(tool, ["grava", VIRTUAL, "30", join(work, "longo.f32")], { stdio: "ignore" });
     await until("a tela dizer que está no ar", 15, async () => (await text()).includes("No ar"));
     say("ok: a tela mostra que está no ar");
