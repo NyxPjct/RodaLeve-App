@@ -6,10 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const DEBUG = 9333;
 const local = process.env.LOCALAPPDATA;
-const spoken = join(process.env.TEMP, "rodaleve-fala.txt");
-export const program = join(local, "Smoth RunVoice", "SmothRunVoice.exe");
-/** Onde ficava até a 0.6.0, com o nome antigo. */
-export const oldProgram = join(local, "RodaLeve", "RodaLeve.exe");
+const spoken = join(process.env.TEMP, "smoothvoicer-fala.txt");
+export const program = join(local, "SmoothVoicer", "SmoothVoicer.exe");
 export const data = join(local, "io.github.rodaleve");
 
 // Os avisos aparecem na página da conferência, sem precisar abrir o diário.
@@ -17,16 +15,16 @@ export const say = (text) => console.log(`::notice::${text}`);
 export const shell = (command) =>
   execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
 export const installed = (path = program) => shell(`(Get-Item '${path}').VersionInfo.ProductVersion`);
-/** Os Smoth RunVoice abertos, sem contar o segundo programa, que só solta o que ficou seguro. */
+/** Os SmoothVoicer abertos, sem contar o segundo programa, que só devolve o microfone. */
 export const running = () =>
   shell(
-    `@(Get-CimInstance Win32_Process -Filter "Name='SmothRunVoice.exe'" | Where-Object CommandLine -NotMatch '--solta').ProcessId -join ' '`,
+    `@(Get-CimInstance Win32_Process -Filter "Name='SmoothVoicer.exe'" | Where-Object CommandLine -NotMatch '--devolve').ProcessId -join ' '`,
   )
     .split(" ")
     .filter(Boolean);
-/** O registro do vigia tem o nome antigo do programa. */
-export const startsWithWindows = () =>
-  shell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').RodaLeve`);
+/** O que abre com o Windows, com este nome. */
+export const startup = (name = "SmoothVoicer") =>
+  shell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'${name}'`);
 export const powerPlan = () => shell("powercfg /getactivescheme").match(/[0-9a-f-]{36}/i)?.[0];
 
 export function check(ok, text) {
@@ -57,7 +55,7 @@ export function open(path = program) {
 
 /** Fecha o que estiver aberto. Não haver nada para fechar não é um erro. */
 export async function close() {
-  shell("Stop-Process -Name SmothRunVoice, RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue; exit 0");
+  shell("Stop-Process -Name SmoothVoicer, SmothRunVoice, RodaLeve, msedgewebview2 -Force -ErrorAction SilentlyContinue; exit 0");
   await sleep(3000);
 }
 
@@ -92,28 +90,20 @@ export const click = (name) =>
     return true;
   })()`);
 
-export async function turnOn() {
-  await until("o botão do Modo Monstro responder", 60, () => click("Ligar Modo Monstro"));
-  await until("o Modo Monstro ligar", 60, async () => (await text()).includes("Voltar tudo ao que era"));
-  const refused = await inWindow(
-    `[...document.querySelectorAll("[role=alert]")].map((one) => one.innerText).join(" | ")`,
-  );
-  check(!refused, `o Modo Monstro ligou neste Windows${refused && `, mas: ${refused}`}`);
-}
-
-export async function readExam() {
-  await until("o exame terminar", 90, async () => (await text()).includes("Examinar de novo"));
-  const exam = await inWindow(
-    `[...document.querySelectorAll(".parts li")].map((li) => li.innerText.replace(/\\s+/g, " ")).join(" | ")`,
-  );
-  say(`exame deste Windows: ${exam}`);
-  return exam;
-}
+/** O nome da voz que está no palco. */
+export const onStage = () => inWindow(`document.querySelector("section h2")?.innerText ?? ""`);
+/** Escolhe uma voz pelo cartaz dela. */
+export const pick = (name) =>
+  inWindow(`(() => {
+    const poster = [...document.querySelectorAll("li button")].find((b) => b.querySelector(".name").innerText === ${JSON.stringify(name)});
+    poster?.click();
+    return poster !== undefined;
+  })()`);
 
 /** Desinstala e espera o programa sair do PC. */
 export async function uninstall() {
   await close();
-  execFileSync(join(local, "Smoth RunVoice", "uninstall.exe"), ["/S"]);
+  execFileSync(join(local, "SmoothVoicer", "uninstall.exe"), ["/S"]);
   // O desinstalador continua em uma cópia dele mesmo.
   await until("o programa sair do PC", 60, () => !existsSync(program));
   say("ok: desinstalou");
@@ -124,7 +114,7 @@ export async function run(test) {
   // Como administrador, que é o caso no GitHub, o WebView2 só aceita a porta de teste por aqui.
   const policy = "HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
   shell(`New-Item '${policy}' -Force | Out-Null;
-    foreach ($name in 'SmothRunVoice.exe', 'RodaLeve.exe') {
+    foreach ($name in 'SmoothVoicer.exe', 'SmothRunVoice.exe', 'RodaLeve.exe') {
       Set-ItemProperty '${policy}' $name '--remote-debugging-port=${DEBUG}'
     }`);
   try {
@@ -132,12 +122,12 @@ export async function run(test) {
   } catch (error) {
     const read = (path) => (existsSync(path) ? readFileSync(path, "utf8").slice(-1500) : "(não existe)");
     const seen = shell(
-      `Get-CimInstance Win32_Process | Where-Object Name -Match 'SmothRunVoice|RodaLeve|webview2' | ForEach-Object { $_.CommandLine }`,
+      `Get-CimInstance Win32_Process | Where-Object Name -Match 'SmoothVoicer|SmothRunVoice|RodaLeve|antigo|webview2' | ForEach-Object { $_.CommandLine }`,
     );
     const windows = shell(
-      "Get-Process SmothRunVoice -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }; exit 0",
+      "Get-Process SmoothVoicer -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowTitle }; exit 0",
     );
-    console.log(`Diário: ${read(join(data, "rodaleve.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
+    console.log(`Diário: ${read(join(data, "smoothvoicer.log"))}\nFala: ${read(spoken)}\nJanelas: ${windows}\nAbertos:\n${seen}`);
     console.log(`::error::${String(error.message).replace(/\r?\n/g, "%0A")}`);
     process.exitCode = 1;
   } finally {

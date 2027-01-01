@@ -397,3 +397,19 @@ fn cleaning_takes_the_noise_and_keeps_the_voice() {
     broken.extend(&fan);
     assert!(clean(&broken, true).iter().all(|x| x.is_finite()));
 }
+
+/// A tela sabe o nome e a cor de cada voz. Uma que faltasse lá não teria como ser escolhida.
+#[test]
+fn every_voice_has_a_poster() {
+    let posters = include_str!("../../../app/src/cast.ts");
+    let on_screen: Vec<&str> = posters
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("id: \"")?.split('"').next())
+        .collect();
+    for kind in Kind::ALL {
+        let id = serde_json::to_value(kind).unwrap();
+        let id = id.as_str().unwrap();
+        assert!(on_screen.contains(&id), "falta o cartaz de {id}");
+    }
+    assert_eq!(on_screen.len(), Kind::ALL.len());
+}
