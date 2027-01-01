@@ -37,7 +37,11 @@ export type Sound = {
 };
 /** Uma voz feita pela pessoa. `look`: a voz pronta de onde ela partiu. Sem `id`, ainda não foi guardada. */
 export type Mine = { id: string; name: string; look: string; sound: Sound };
+export type Language = "pt" | "en";
+/** O que deu errado. As palavras de cada código estão em `words`. */
+export type Problem = { code: string; detail: string | null };
 export type Voice = {
+  language: Language;
   on: boolean;
   /** A voz escolhida: uma pronta ou uma de `mine`. */
   voice: string;
@@ -64,7 +68,7 @@ export type Voice = {
   hearing: boolean;
   /** A frase gravada para ouvir em cada voz. */
   phrase: "none" | "recording" | "ready" | "playing";
-  problem: string | null;
+  problem: Problem | null;
 };
 export type Progress = { done: number; total: number | null };
 /** Uma versão mais nova do SmoothVoicer, com o que mudou nela. */
@@ -73,6 +77,7 @@ export type News = { version: string; notes: string };
 export const voice = () => invoke<Voice>("voice");
 /** O volume da fala, de 0 a 1. */
 export const level = () => invoke<number>("level");
+export const setLanguage = (language: Language) => invoke<Voice>("set_language", { language });
 export const setVoice = (on: boolean) => invoke<Voice>("set_voice", { on });
 export const chooseVoice = (id: string) => invoke<Voice>("choose_voice", { id });
 export const setTone = (tone: number) => invoke<Voice>("set_tone", { tone });

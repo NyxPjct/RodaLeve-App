@@ -1,6 +1,7 @@
 <script lang="ts">
   import { show } from "./keys";
   import type { Role } from "./cast";
+  import { words } from "./language.svelte";
   import Mouth from "./Mouth.svelte";
 
   export type Poster = { id: string; name: string; role: Role; favorite: boolean; key: string | undefined };
@@ -25,7 +26,8 @@
         >
         {#if favorite || key}
           <span class="marks">
-            {#if favorite}<span><span class="star" aria-hidden="true">★</span><span class="only-read">Favorita</span></span
+            {#if favorite}<span><span class="star" aria-hidden="true">★</span><span class="only-read">{words().favorite}</span
+                ></span
               >{/if}
             {#if key}<span>{show(key)}</span>{/if}
           </span>

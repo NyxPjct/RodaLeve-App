@@ -1,6 +1,23 @@
 # Novidades do SmoothVoicer
 
-O texto de cada versão aparece dentro do app, em **O que mudou**.
+O texto de cada versão aparece dentro do app, em **O que mudou**. Desde a 1.1.0, ele vem em português e, embaixo do título
+`### English`, em inglês. O app mostra só a parte da língua escolhida.
+
+## 1.1.0 (2027-01-01)
+
+- O SmoothVoicer agora fala português e inglês. Para trocar, clique em English, no topo da janela, ou abra Ajustes e escolha em Idioma (Language). O app guarda a sua escolha.
+- Quem já usava continua em português. Em um PC novo, ele abre na língua do Windows: português, ou inglês em todas as outras.
+- Mudam junto os nomes das vozes, os avisos, estas novidades e o menu do ícone perto do relógio. O instalador segue a língua do Windows.
+- Conserto: quando o Windows bloqueia o microfone, o aviso agora fica na tela até você resolver. Antes ele aparecia e sumia.
+- Conserto: trocar de voz durante a instalação do microfone virtual não deixa mais instalar duas vezes.
+
+### English
+
+- SmoothVoicer now speaks English and Brazilian Portuguese. To change it, click Português or English at the top of the window, or open Settings and choose under Language (Idioma). The app remembers your choice.
+- If you already used it, it stays in Portuguese until you change it. On a new PC, it opens in English, unless Windows is in Portuguese.
+- Voice names, messages, these notes and the menu of the icon near the clock change too. The installer follows the language of Windows.
+- Fixed: when Windows blocks the microphone, the warning now stays on screen until you solve it. It used to show up and vanish.
+- Fixed: changing the voice while the virtual microphone installs no longer lets it install twice.
 
 ## 1.0.0 (2027-01-01)
 

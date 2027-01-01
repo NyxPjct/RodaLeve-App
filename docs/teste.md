@@ -8,6 +8,12 @@ O SmoothVoicer foi testado em um Windows na nuvem, com microfone de mentira. Est
    **Mais informações** e em **Executar assim mesmo**.
 2. Ponha o fone. Com caixa de som, a voz mudada volta para o microfone.
 
+## Trocar a língua
+
+1. Clique em **English**, no topo da janela. Tudo tem que mudar para inglês, também o menu do ícone perto do relógio.
+2. Feche o programa pelo ícone e abra de novo: ele continua em inglês.
+3. Clique em **Português** para voltar.
+
 ## Ouvir as vozes
 
 1. Clique em **Ouvir a minha voz** e fale. Troque de voz enquanto fala: não pode estalar.

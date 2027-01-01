@@ -17,6 +17,8 @@ pub use windows::Windows;
 
 use crate::{
     before::OLD_VOICE,
+    problem::{Code, Problem},
+    program::Language,
     store::{self, StoreError},
 };
 pub use cast::Kind;
@@ -93,6 +95,8 @@ pub trait Recording: Send {
 /// O som do PC.
 pub trait Audio: Send + Sync {
     fn now_ms(&self) -> u64;
+    /// A língua do Windows.
+    fn language(&self) -> Language;
     fn devices(&self) -> io::Result<Vec<Device>>;
     /// O aparelho que os programas usam quando ninguém escolhe outro.
     fn current(&self, way: Way, role: Role) -> io::Result<Option<String>>;
@@ -150,6 +154,8 @@ pub struct Mine {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Config {
+    /// Um arquivo sem ela é de antes da 1.1.0, quando só havia português.
+    language: Language,
     on: bool,
     /// A voz escolhida: uma pronta ou uma da pessoa. Na 0.7.0, este campo se chamava `kind`.
     #[serde(alias = "kind")]
@@ -172,6 +178,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: Language::Portuguese,
             on: false,
             voice: id_of(Kind::default()),
             tones: BTreeMap::new(),
@@ -228,6 +235,7 @@ pub struct Mic {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceView {
+    pub language: Language,
     pub on: bool,
     /// A voz escolhida: uma pronta ou uma de `mine`.
     pub voice: String,
@@ -251,7 +259,7 @@ pub struct VoiceView {
     /// A pessoa está se ouvindo.
     pub hearing: bool,
     pub phrase: PhraseView,
-    pub problem: Option<String>,
+    pub problem: Option<Problem>,
 }
 
 /// A frase que a pessoa grava para ouvir em cada voz. Só fica na memória.
@@ -293,11 +301,11 @@ struct State {
     asked: u64,
     /// Quando o microfone do Windows foi trocado pela última vez.
     taken: Option<u64>,
-    /// Quando tentou abrir e não deu.
-    failed: Option<u64>,
-    problem: Option<String>,
+    /// Quando tentou abrir e não deu, e por quê.
+    failed: Option<(u64, Problem)>,
+    problem: Option<Problem>,
     /// O que deu errado na frase gravada.
-    unheard: Option<String>,
+    unheard: Option<Problem>,
     closed: bool,
 }
 
@@ -321,7 +329,7 @@ const SETTLING: u64 = 20_000;
 const RETRY: u64 = 2_000;
 const TONES: i8 = 12;
 /// Quantas vozes a pessoa pode criar.
-const MINE: usize = 40;
+pub(crate) const MINE: usize = 40;
 /// O nome delas, em letras.
 const NAME: usize = 24;
 /// Quanto dura a frase gravada, no máximo, em segundos.
@@ -336,6 +344,13 @@ pub fn rescue(audio: Box<dyn Audio>, data: &Path) {
 }
 
 impl State {
+    /// O que a pessoa precisa saber agora, começando pelo que impede mais coisa.
+    fn problem(&self) -> Option<Problem> {
+        let failed = self.failed.as_ref().map(|(_, why)| why);
+        let all = [self.problem.as_ref(), failed, self.unheard.as_ref()];
+        all.into_iter().flatten().next().cloned()
+    }
+
     fn mix(&self) -> Mix {
         let config = &self.config;
         let mut sound = self
@@ -394,8 +409,12 @@ impl Voice {
             }
             Some(old)
         });
+        let config = config.unwrap_or_else(|| Config {
+            language: audio.language(),
+            ..Config::default()
+        });
         let state = State {
-            config: config.unwrap_or_default().repair(),
+            config: config.repair(),
             draft: None,
             phrase: Phrase::Quiet,
             said: None,
@@ -425,6 +444,16 @@ impl Voice {
 
     fn save(&self, state: &State) -> Result<()> {
         Ok(store::save(&self.path, &state.config)?)
+    }
+
+    pub fn language(&self) -> Language {
+        self.lock().config.language
+    }
+
+    pub fn set_language(&self, language: Language) -> Result<()> {
+        let mut state = self.lock();
+        state.config.language = language;
+        self.save(&state)
     }
 
     pub fn is_on(&self) -> bool {
@@ -465,6 +494,7 @@ impl Voice {
         let to_cable = state.end(Way::Out).map(|device| device.id.clone());
         let playing = state.stream.as_ref();
         VoiceView {
+            language: state.config.language,
             on: state.config.on,
             voice: state.config.voice.clone(),
             tone: state.config.tone(),
@@ -492,7 +522,7 @@ impl Voice {
                 (Phrase::Quiet, Some(_)) => PhraseView::Ready,
                 (Phrase::Quiet, None) => PhraseView::None,
             },
-            problem: state.problem.clone().or_else(|| state.unheard.clone()),
+            problem: state.problem(),
         }
     }
 
@@ -776,7 +806,7 @@ impl Voice {
             match trim(&recording.finish()) {
                 Some(said) => state.said = Some(said),
                 None => {
-                    state.unheard = Some("Não ouvi nada. Fale mais perto do microfone.".to_owned());
+                    state.unheard = Some(Code::Unheard.into());
                 }
             }
         }
@@ -880,7 +910,7 @@ impl Voice {
             return false;
         }
         let now = self.audio.now_ms();
-        let was = (state.stream.is_some(), state.problem.clone());
+        let was = (state.stream.is_some(), state.problem());
         self.listen(&mut state);
         // Sem a janela, ninguém está se ouvindo, criando uma voz nem gravando.
         if now - state.asked >= FORGOTTEN {
@@ -903,13 +933,13 @@ impl Voice {
             self.keep(&mut state, now);
         }
         self.follow(&mut state);
-        was != (state.stream.is_some(), state.problem.clone())
+        was != (state.stream.is_some(), state.problem())
     }
 
     /// Mantém os jogos no microfone virtual e vê se algum está ouvindo.
     fn keep(&self, state: &mut State, now: u64) {
         let Some(cable) = state.end(Way::In).map(|device| device.id.clone()) else {
-            state.problem = Some(VoiceError::NoCable.to_string());
+            state.problem = Some(Code::NoCable.into());
             state.heard = None;
             return;
         };
@@ -923,7 +953,7 @@ impl Voice {
             self.take(state)
         };
         let heard = self.audio.is_heard(&cable);
-        state.problem = result.err().map(|error| error.to_string());
+        state.problem = result.err().map(Problem::from);
         match heard {
             Ok(true) => state.heard = Some(now),
             Ok(false) if state.heard.is_some_and(|at| now - at >= LINGER) => state.heard = None,
@@ -949,7 +979,7 @@ impl Voice {
         }
         let Some(mic) = state.mic(&*self.audio).map(|device| device.id.clone()) else {
             state.stream = None;
-            state.problem = Some(VoiceError::NoMic.to_string());
+            state.failed = Some((now, Code::NoMic.into()));
             return;
         };
         let route = Route { mic, to };
@@ -958,7 +988,11 @@ impl Voice {
             return;
         }
         state.stream = None;
-        if state.failed.is_some_and(|at| now - at < RETRY) {
+        if state
+            .failed
+            .as_ref()
+            .is_some_and(|(at, _)| now - at < RETRY)
+        {
             return;
         }
         match self.audio.open(&route, state.mix()) {
@@ -968,8 +1002,7 @@ impl Voice {
             }
             Err(error) => {
                 tracing::warn!("a voz não passou: {error}");
-                state.failed = Some(now);
-                state.problem = Some(VoiceError::from(error).to_string());
+                state.failed = Some((now, VoiceError::from(error).into()));
                 // O aparelho pode ter saído da tomada.
                 state.looked = None;
             }

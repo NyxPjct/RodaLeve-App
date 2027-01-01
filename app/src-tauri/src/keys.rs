@@ -1,7 +1,10 @@
 //! Os atalhos de teclado, que valem com o jogo na frente.
 
 use crate::commands::App;
-use smoothvoicer_core::voice::{NEXT, TOGGLE, Voice, VoiceError};
+use smoothvoicer_core::{
+    problem::{Code as Trouble, Problem},
+    voice::{NEXT, TOGGLE, Voice, VoiceError},
+};
 use std::{sync::Arc, thread};
 use tauri::{AppHandle, Emitter, Manager, Wry, plugin::TauriPlugin};
 use tauri_plugin_global_shortcut::{
@@ -61,10 +64,8 @@ pub fn hush(app: &AppHandle) {
 }
 
 /// Confere uma combinação e a escreve sempre do mesmo jeito.
-pub fn check(key: &str) -> Result<String, String> {
-    let key: Shortcut = key
-        .parse()
-        .map_err(|_| "Essa tecla não serve para atalho.".to_owned())?;
+pub fn check(key: &str) -> Result<String, Problem> {
+    let key: Shortcut = key.parse().map_err(|_| Trouble::KeyInvalid)?;
     // Sozinha, uma tecla de letra deixaria de escrever no PC inteiro.
     let name = key.key.to_string();
     let apart = name.starts_with("Numpad")
@@ -73,7 +74,7 @@ pub fn check(key: &str) -> Result<String, String> {
             .is_some_and(|n| n.parse::<u8>().is_ok())
         || [Code::Pause, Code::ScrollLock, Code::Insert].contains(&key.key);
     if !apart && (key.mods - Modifiers::SHIFT).is_empty() {
-        return Err("Junte essa tecla com Ctrl ou Alt.".to_owned());
+        return Err(Trouble::KeyAlone.into());
     }
     let common = [
         Code::KeyA,
@@ -84,7 +85,7 @@ pub fn check(key: &str) -> Result<String, String> {
         Code::KeyZ,
     ];
     if key.mods == Modifiers::CONTROL && common.contains(&key.key) {
-        return Err("O Windows já usa essa combinação para copiar, colar e salvar.".to_owned());
+        return Err(Trouble::KeyCommon.into());
     }
     Ok(key.into_string())
 }

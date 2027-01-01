@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { keepVoice, recipe, tryVoice, type Mine, type Sound, type Voice } from "./api";
   import { cast, roleOf, type Role } from "./cast";
+  import { explain, words } from "./language.svelte";
   import { groups } from "./maker";
 
   /** `from`: a voz da pessoa que está sendo mudada, ou a voz pronta de onde a nova parte. */
@@ -25,14 +26,17 @@
   let name = $state(typeof from === "string" ? "" : from.name);
   // svelte-ignore state_referenced_locally
   let sound = $state.raw<Sound | null>(typeof from === "string" ? null : from.sound);
-  let error = $state("");
+  let error = $state.raw<unknown>(null);
   let busy = $state(false);
 
+  let all = $derived(words());
+  let text = $derived(all.maker);
+
   $effect(() => onrole(roleOf(base)));
-  $effect(() => onname(name.trim() || "Voz nova"));
+  $effect(() => onname(name.trim() || text.newVoice));
   // O que a pessoa ouve acompanha os controles.
   $effect(() => {
-    if (sound) tryVoice(sound).catch((reason) => (error = String(reason)));
+    if (sound) tryVoice(sound).catch((reason) => (error = reason));
   });
   onMount(() => {
     if (!sound) void start(base);
@@ -41,52 +45,52 @@
 
   async function start(id: string) {
     base = id;
-    error = "";
+    error = null;
     try {
       sound = await recipe(id);
     } catch (reason) {
-      error = String(reason);
+      error = reason;
     }
   }
   async function keep(event: SubmitEvent) {
     event.preventDefault();
     if (!sound || busy) return;
     busy = true;
-    error = "";
+    error = null;
     try {
       const id = typeof from === "string" ? "" : from.id;
       onkeep(await keepVoice({ id, name: name.trim(), look: base, sound }));
     } catch (reason) {
-      error = String(reason);
+      error = reason;
     }
     busy = false;
   }
 </script>
 
-<form onsubmit={keep} aria-label="Criar voz">
+<form onsubmit={keep} aria-label={all.createVoice}>
   <header>
-    <h2>{typeof from === "string" ? "Criar voz" : "Mudar voz"}</h2>
-    <p>Mexa nos controles e ouça ao lado, na sua voz ou com uma frase gravada.</p>
+    <h2>{typeof from === "string" ? all.createVoice : text.change}</h2>
+    <p>{text.about}</p>
   </header>
   <div class="top">
     <label>
-      Nome
-      <input type="text" bind:value={name} maxlength="24" placeholder="Voz nova" required />
+      {text.name}
+      <input type="text" bind:value={name} maxlength="24" placeholder={text.newVoice} required />
     </label>
     <label>
-      Começar de
+      {text.start}
       <select value={base} onchange={(event) => start(event.currentTarget.value)}>
-        {#each cast as role (role.id)}<option value={role.id}>{role.name}</option>{/each}
+        {#each cast as role (role.id)}<option value={role.id}>{all.voices[role.id].name}</option>{/each}
       </select>
     </label>
   </div>
   {#if sound}
-    {#each groups as group (group.name)}
+    {#each groups as group (group.id)}
       <fieldset>
-        <legend>{group.name}</legend>
+        <legend>{all.groups[group.id]}</legend>
         {#each group.sliders as slider (slider.id)}
           <label class="slider">
-            <span class="title">{slider.name}</span>
+            <span class="title">{all.sliders[slider.id].name}</span>
             <input
               type="range"
               min={slider.min}
@@ -95,16 +99,18 @@
               value={slider.get(sound)}
               oninput={(event) => sound && (sound = slider.set(sound, event.currentTarget.valueAsNumber))}
             />
-            <span class="ends" aria-hidden="true"><span>{slider.ends[0]}</span><span>{slider.ends[1]}</span></span>
+            <span class="ends" aria-hidden="true">
+              {#each all.sliders[slider.id].ends as end, side (side)}<span>{end}</span>{/each}
+            </span>
           </label>
         {/each}
       </fieldset>
     {/each}
   {/if}
   <div class="end">
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="main" disabled={busy || !sound}>Guardar voz</button>
-    <button type="button" onclick={onclose}>Cancelar</button>
+    {#if error}<p class="error" role="alert">{explain(error)}</p>{/if}
+    <button class="main" disabled={busy || !sound}>{text.keep}</button>
+    <button type="button" onclick={onclose}>{text.cancel}</button>
   </div>
 </form>
 

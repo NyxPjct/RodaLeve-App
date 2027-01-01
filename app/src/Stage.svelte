@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { level, openLink, type Progress, type Voice } from "./api";
+  import { level, openLink, type Problem, type Progress, type Voice } from "./api";
   import type { Role } from "./cast";
   import Key from "./Key.svelte";
+  import { explain, words } from "./language.svelte";
   import Mouth from "./Mouth.svelte";
 
   type Props = {
@@ -16,7 +17,7 @@
     mine: boolean;
     busy: "change" | "install" | "remove" | null;
     progress: Progress | null;
-    error: string;
+    error: unknown;
     onvoice: (voice: Voice) => void;
     onturn: () => void;
     oninstall: () => void;
@@ -29,10 +30,11 @@
     onedit: () => void;
     onforget: () => void;
     onsettings: () => void;
+    onlanguage: () => void;
   };
   let {
     voice, role, name, about, making, mine, busy, progress, error, onvoice, onturn, oninstall, onhear, onfavorite, ontone,
-    onrecord, onplay, onstop, onedit, onforget, onsettings,
+    onrecord, onplay, onstop, onedit, onforget, onsettings, onlanguage,
   }: Props = $props();
 
   /** A boca parada, e de quanto em quanto tempo ela acompanha a fala. */
@@ -43,6 +45,10 @@
   let asking = $state(false);
   let speaking = $derived(voice.live || voice.hearing || voice.phrase === "recording" || voice.phrase === "playing");
   let favorite = $derived(voice.favorites.includes(voice.voice));
+  let all = $derived(words());
+  let text = $derived(all.stage);
+  let problem = $derived(error ?? voice.problem);
+  let blocked = $derived((problem as Problem | null)?.code === "mic-blocked");
 
   // A boca fala junto com a pessoa. Com a janela escondida, para.
   $effect(() => {
@@ -79,18 +85,18 @@
   let longest = $derived(
     Math.max(...name.split(/\s+/).map((word) => word.length), 4) * (0.36 + 0.0034 * role.width + 0.00016 * role.weight),
   );
-
-  const points = (tone: number) =>
-    tone === 0
-      ? "no meio"
-      : `${Math.abs(tone)} ${Math.abs(tone) === 1 ? "ponto" : "pontos"} mais ${tone > 0 ? "fina" : "grossa"}`;
 </script>
 
-<section style:background={role.ground} style:color={role.ink} style:--ground={role.ground} style:--ink={role.ink} aria-label="Voz escolhida">
+<section style:background={role.ground} style:color={role.ink} style:--ground={role.ground} style:--ink={role.ink} aria-label={text.label}>
   <header>
     <h1>SmoothVoicer</h1>
     {#if !making}
-      <button class="link" onclick={onsettings}>Ajustes</button>
+      <div class="corner">
+        <button class="link" lang={voice.language === "pt" ? "en" : "pt-BR"} title={all.switchLanguage} onclick={onlanguage}>
+          {all.otherLanguage}
+        </button>
+        <button class="link" onclick={onsettings}>{all.settings.title}</button>
+      </div>
     {/if}
   </header>
 
@@ -102,8 +108,8 @@
       <button
         class="star"
         aria-pressed={favorite}
-        aria-label={favorite ? "Tirar das favoritas" : "Pôr nas favoritas"}
-        title={favorite ? "Tirar das favoritas" : "Pôr nas favoritas"}
+        aria-label={favorite ? text.removeFavorite : text.addFavorite}
+        title={favorite ? text.removeFavorite : text.addFavorite}
         onclick={onfavorite}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -116,11 +122,11 @@
       {#if mine && !making}
         <span class="own">
           {#if asking}
-            <button class="link" onclick={onforget}>Apagar mesmo</button>
-            <button class="link" onclick={() => (asking = false)}>Não apagar</button>
+            <button class="link" onclick={onforget}>{text.reallyDelete}</button>
+            <button class="link" onclick={() => (asking = false)}>{text.dontDelete}</button>
           {:else}
-            <button class="link" onclick={onedit}>Editar</button>
-            <button class="link" onclick={() => (asking = true)}>Apagar</button>
+            <button class="link" onclick={onedit}>{text.edit}</button>
+            <button class="link" onclick={() => (asking = true)}>{text.delete}</button>
           {/if}
         </span>
       {/if}
@@ -129,7 +135,7 @@
 
   {#if !making}
     <div class="tone">
-      <label for="tone">Ajuste fino</label>
+      <label for="tone">{text.fineTune}</label>
       <input
         id="tone"
         type="range"
@@ -138,78 +144,76 @@
         step="1"
         value={voice.tone}
         disabled={voice.voice === "normal"}
-        aria-valuetext={points(voice.tone)}
+        aria-valuetext={text.tone(voice.tone)}
         onchange={(event) => ontone(event.currentTarget.valueAsNumber)}
       />
-      <output for="tone">{points(voice.tone)}</output>
+      <output for="tone">{text.tone(voice.tone)}</output>
     </div>
   {/if}
 
   <div class="try">
     {#if voice.phrase === "recording"}
-      <button onclick={onstop}>Parar de gravar</button>
-      <span role="status">Gravando. Diga alguma coisa.</span>
+      <button onclick={onstop}>{text.stopRecording}</button>
+      <span role="status">{text.recording}</span>
     {:else if voice.phrase === "playing"}
-      <button onclick={onstop}>Parar</button>
+      <button onclick={onstop}>{text.stop}</button>
     {:else}
       {#if voice.phrase === "ready"}
-        <button disabled={busy !== null} onclick={onplay}>Ouvir a frase</button>
+        <button disabled={busy !== null} onclick={onplay}>{text.play}</button>
       {/if}
       <button disabled={busy !== null} onclick={onrecord}>
-        {voice.phrase === "ready" ? "Gravar outra" : "Gravar uma frase"}
+        {voice.phrase === "ready" ? text.recordAnother : text.record}
       </button>
       <button disabled={busy !== null} aria-pressed={voice.hearing} onclick={onhear}>
-        {voice.hearing ? "Parar de me ouvir" : "Ouvir a minha voz"}
+        {voice.hearing ? text.stopHearing : text.hear}
       </button>
     {/if}
   </div>
 
   {#if !making}
-    {#if error || voice.problem}
+    {#if problem}
       <p class="error" role="alert">
-        {error || voice.problem}
-        {#if `${error}${voice.problem}`.includes("bloqueado")}
-          <button class="link" onclick={() => openLink("mic-settings")}>Abrir ajustes do microfone</button>
+        {explain(problem)}
+        {#if blocked}
+          <button class="link" onclick={() => openLink("mic-settings")}>{text.openMicSettings}</button>
         {/if}
       </p>
     {/if}
     {#if voice.cable}
       <button class="power" aria-pressed={voice.on} disabled={busy !== null} onclick={onturn}>
-        {voice.on ? "Desligar a voz" : "Ligar a voz"}
+        {voice.on ? text.turnOff : text.turnOn}
       </button>
       <p class="state" role="status">
         {#if voice.live}
-          <strong>No ar.</strong> Um programa está ouvindo a sua voz mudada.
+          <strong>{text.live.title}</strong> {text.live.text}
         {:else if voice.on}
-          <strong>Ligada.</strong> Abra o jogo e fale.
+          <strong>{text.on.title}</strong> {text.on.text}
         {:else if voice.hearing}
-          Só você ouve. Use fone, para o som não voltar para o microfone.
+          {text.hearing}
         {:else}
-          Desligada: os jogos ouvem a sua voz de verdade.
+          {text.off}
         {/if}
       </p>
       <p class="shortcut">
-        Atalho desta voz:
-        <Key what={voice.voice} {name} saved={voice.keys[voice.voice]} empty="criar" {onvoice} />
+        {text.shortcut}
+        <Key what={voice.voice} {name} saved={voice.keys[voice.voice]} empty={text.createShortcut} {onvoice} />
       </p>
     {:else}
       <button class="power" disabled={busy !== null} onclick={oninstall}>
         {busy === "install"
           ? progress && progress.done !== progress.total
-            ? "Baixando…"
-            : "Instalando…"
+            ? text.downloading
+            : text.installing
           : voice.restart
-            ? "Instalar de novo"
-            : "Instalar microfone virtual"}
+            ? text.installAgain
+            : text.installCable}
       </button>
       <p class="state" role="status">
         {#if voice.restart}
-          <strong>Falta reiniciar o PC.</strong> O microfone virtual aparece depois disso. Se você não deixou instalar quando
-          o Windows perguntou, instale de novo.
+          <strong>{text.restart.title}</strong> {text.restart.text}
         {:else}
-          <strong>Falta o microfone virtual.</strong> É por ele que os jogos ouvem a voz mudada. Instala uma vez só:
-          responda “Sim” quando o Windows perguntar. É o VB-CABLE, da VB-Audio, grátis e mantido por
-          <button class="link" onclick={() => openLink("cable")}>doações</button>.
+          <strong>{text.missing.title}</strong> {text.missing.text}
+          <button class="link" onclick={() => openLink("cable")}>{text.missing.donations}</button>.
         {/if}
       </p>
     {/if}
@@ -229,15 +233,21 @@
   }
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.25rem 1rem;
     min-height: 2rem;
   }
   h1 {
-    font-size: 1.25rem;
+    /* Na janela menor, cabe ao lado dos dois botões. */
+    font-size: min(1.25rem, 4.6cqi);
     font-weight: 800;
     font-stretch: 112%;
+  }
+  .corner {
+    display: flex;
+    gap: 1rem;
   }
   .star {
     min-height: 0;

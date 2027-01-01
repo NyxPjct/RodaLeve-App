@@ -2,11 +2,12 @@
 
 mod commands;
 mod keys;
+mod tray;
 
 use commands::App;
 use smoothvoicer_core::{
     before,
-    program::{self, HIDDEN, NAME, RESCUE, UNDO},
+    program::{self, HIDDEN, RESCUE, UNDO},
     session,
     voice::{self, Voice},
 };
@@ -19,11 +20,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 /// Espera antes de tentar de novo desfazer o que uma versão antiga deixou no PC.
 const AGAIN: Duration = Duration::from_secs(10 * 60);
@@ -72,40 +69,6 @@ fn show(app: &AppHandle) {
             tracing::error!("janela não abriu: {error}");
         }
     });
-}
-
-/// Ícone perto do relógio, para achar o programa com a janela fechada.
-fn add_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "abrir", "Abrir SmoothVoicer", true, None::<&str>)?;
-    let quit = MenuItem::with_id(
-        app,
-        "sair",
-        "Sair e voltar à voz de verdade",
-        true,
-        None::<&str>,
-    )?;
-    let mut tray = TrayIconBuilder::new()
-        .tooltip(NAME)
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "abrir" => show(app),
-            _ => app.exit(0),
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app).map(drop)
 }
 
 /// O modificador de voz. A voz mesmo passa em outra linha, que esta só abre e fecha.
@@ -172,7 +135,7 @@ fn main() {
                 app.handle().exit(0);
                 return Ok(());
             }
-            if let Err(error) = add_tray(app) {
+            if let Err(error) = tray::add(app.handle(), voice.language()) {
                 // Sem o ícone, abrir o programa de novo mostra a janela.
                 tracing::warn!("sem ícone perto do relógio: {error}");
             }
@@ -195,6 +158,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::voice,
             commands::level,
+            commands::set_language,
             commands::set_voice,
             commands::choose_voice,
             commands::set_tone,

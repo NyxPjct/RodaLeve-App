@@ -85,6 +85,8 @@ await run(async () => {
   await sleep(20_000);
   await close();
   open();
+  // O Windows do GitHub é em inglês.
+  await until("trocar para português", 60, () => click("Português"));
   await until("ele avisar que falta o microfone virtual", 60, async () => (await text()).includes("Falta o microfone virtual"));
   await until("o botão de instalar", 10, () => click("Instalar microfone virtual"));
   await until("o microfone virtual entrar", 120, async () => !/Falta o microfone|Instalando|Baixando/.test(await text()));

@@ -1,7 +1,10 @@
 //! Atualização por dentro do app, com um GitHub de mentira.
 
 use serde_json::json;
-use smoothvoicer_core::update::{self, Source, UpdateError};
+use smoothvoicer_core::{
+    problem::{Code, Problem},
+    update::{self, Source, UpdateError},
+};
 use std::fs;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -154,10 +157,7 @@ async fn github_out_of_order_is_an_error_with_words() {
     let hub = Hub::new().await;
     hub.answer(500, json!({})).await;
     let error = update::newer(&hub.source(), "0.5.0").await.unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Não consegui procurar versão nova. Confira a internet e tente mais tarde."
-    );
+    assert_eq!(Problem::from(error), Code::Search.into());
 }
 
 /// Uma versão sem instalador, sem conferência ou que aponta para outro lugar não é instalada.

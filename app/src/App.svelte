@@ -3,6 +3,7 @@
   import * as api from "./api";
   import type { Mine, Progress, Voice } from "./api";
   import { cast, roleOf, type Group, type Role } from "./cast";
+  import { explain, speak, words } from "./language.svelte";
   import Maker from "./Maker.svelte";
   import Settings from "./Settings.svelte";
   import Stage from "./Stage.svelte";
@@ -10,15 +11,7 @@
   import Wall, { type Poster } from "./Wall.svelte";
 
   type Tab = Group | "all" | "favorites" | "mine";
-  const TABS: [Tab, string][] = [
-    ["all", "Todas"],
-    ["people", "Pessoas"],
-    ["creatures", "Criaturas"],
-    ["machines", "Máquinas"],
-    ["places", "Lugares"],
-    ["favorites", "Favoritas"],
-    ["mine", "Minhas"],
-  ];
+  const TABS: Tab[] = ["all", "people", "creatures", "machines", "places", "favorites", "mine"];
 
   let voice = $state.raw<Voice | null>(null);
   let tab = $state<Tab>("all");
@@ -29,11 +22,13 @@
   let draftName = $state("");
   let busy = $state<"change" | "install" | "remove" | null>(null);
   let progress = $state<Progress | null>(null);
-  let error = $state("");
+  let error = $state.raw<unknown>(null);
   let side = $state<HTMLElement>();
 
   let mine = $derived(voice?.mine.find((one) => one.id === voice?.voice));
   let role = $derived(roleOf(mine?.look ?? voice?.voice ?? "normal"));
+  let text = $derived(words());
+  const nameOf = (role: Role) => text.voices[role.id].name;
   let posters = $derived.by((): Poster[] => {
     if (!voice) return [];
     const { favorites, keys } = voice;
@@ -45,34 +40,37 @@
       key: keys[id],
     });
     const own = voice.mine.map((one) => poster(one.id, one.name, roleOf(one.look)));
-    const ready = cast.map((role) => poster(role.id, role.name, role));
+    const ready = cast.map((role) => poster(role.id, nameOf(role), role));
     if (tab === "mine") return own;
     if (tab === "all") return [...own, ...ready];
     if (tab === "favorites") return [...own, ...ready].filter((one) => one.favorite);
     return ready.filter((one) => one.role.group === tab);
   });
 
+  function show(now: Voice) {
+    speak(now.language);
+    voice = now;
+  }
   const look = () =>
-    api.voice().then(
-      (now) => {
-        voice = now;
-      },
-      (reason) => {
-        error = String(reason);
-      },
-    );
+    api.voice().then(show, (reason) => {
+      error = reason;
+    });
   /** Faz o pedido e mostra como ficou. */
   async function act(doing: () => Promise<Voice>, as: typeof busy = "change") {
-    error = "";
-    progress = null;
-    busy = as;
+    error = null;
+    // Trocar de voz ou de língua no meio de uma instalação não faz a tela esquecer dela.
+    const first = busy === null;
+    if (first) {
+      progress = null;
+      busy = as;
+    }
     try {
-      voice = await doing();
+      show(await doing());
     } catch (reason) {
-      error = String(reason);
+      error = reason;
       await look();
     }
-    busy = null;
+    if (first) busy = null;
   }
 
   onMount(() => {
@@ -88,7 +86,7 @@
 
   function go(to: typeof page) {
     page = to;
-    error = "";
+    error = null;
     if (side) side.scrollTop = 0;
   }
   async function choose(id: string) {
@@ -107,18 +105,19 @@
     <Stage
       {voice}
       role={page === "maker" ? draftRole : role}
-      name={page === "maker" ? draftName : (mine?.name ?? role.name)}
+      name={page === "maker" ? draftName : (mine?.name ?? nameOf(role))}
       about={page === "maker"
-        ? `Partindo de: ${draftRole.name}`
+        ? text.startingFrom(nameOf(draftRole))
         : mine
-          ? `Feita por você a partir de: ${role.name}`
-          : role.about}
+          ? text.madeFrom(nameOf(role))
+          : text.voices[role.id].about}
       making={page === "maker"}
       mine={mine !== undefined}
       {busy}
       {progress}
       {error}
-      onvoice={(now) => (voice = now)}
+      onvoice={show}
+      onlanguage={() => act(() => api.setLanguage(voice?.language === "pt" ? "en" : "pt"))}
       onturn={() => act(() => api.setVoice(!voice?.on))}
       oninstall={() => act(api.installCable, "install")}
       onhear={() => act(() => api.hearVoice(!voice?.hearing))}
@@ -132,16 +131,18 @@
       onforget={() => act(() => api.forgetVoice(voice!.voice))}
     />
     <div class="side">
-      <nav aria-label="Vozes e ajustes">
+      <nav aria-label={text.sideLabel}>
         {#if page === "wall"}
           <div class="tabs">
-            {#each TABS as [id, name] (id)}
-              <button aria-pressed={tab === id} onclick={() => (tab = id)}>{name}</button>
+            {#each TABS as id (id)}
+              <button aria-pressed={tab === id} onclick={() => (tab = id)}>{text.tabs[id]}</button>
             {/each}
           </div>
-          <button class="main" onclick={() => make(mine ? mine.look : (voice?.voice ?? "normal"))}>Criar voz</button>
+          <button class="main" onclick={() => make(mine ? mine.look : (voice?.voice ?? "normal"))}>
+            {text.createVoice}
+          </button>
         {:else}
-          <button onclick={() => go("wall")}>Voltar para as vozes</button>
+          <button onclick={() => go("wall")}>{text.backToVoices}</button>
         {/if}
       </nav>
       <div class="page" bind:this={side}>
@@ -151,7 +152,7 @@
             onrole={(role) => (draftRole = role)}
             onname={(name) => (draftName = name)}
             onkeep={(now) => {
-              voice = now;
+              show(now);
               go("wall");
             }}
             onclose={() => go("wall")}
@@ -160,21 +161,21 @@
           <Settings
             {voice}
             busy={busy === "remove"}
-            onvoice={(now) => (voice = now)}
+            onvoice={show}
             onremove={() => act(api.removeCable, "remove")}
           />
         {:else if posters.length > 0}
           <Wall {posters} chosen={voice.voice} onchoose={choose} />
         {:else if tab === "mine"}
           <div class="empty">
-            <h2>Nenhuma voz sua ainda</h2>
-            <p>Parta de uma voz pronta, mexa nos controles e guarde com o nome que quiser.</p>
-            <button class="main" onclick={() => make(voice?.voice ?? "normal")}>Criar voz</button>
+            <h2>{text.noMine.title}</h2>
+            <p>{text.noMine.text}</p>
+            <button class="main" onclick={() => make(voice?.voice ?? "normal")}>{text.createVoice}</button>
           </div>
         {:else}
           <div class="empty">
-            <h2>Nenhuma favorita ainda</h2>
-            <p>Escolha uma voz e toque na estrela ao lado. O atalho “Próxima favorita” passa por elas durante o jogo.</p>
+            <h2>{text.noFavorites.title}</h2>
+            <p>{text.noFavorites.text}</p>
           </div>
         {/if}
       </div>
@@ -182,7 +183,7 @@
     </div>
   </main>
 {:else if error}
-  <p class="error" role="alert">{error}</p>
+  <p class="error" role="alert">{explain(error)}</p>
 {/if}
 
 <style>
