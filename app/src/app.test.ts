@@ -5,8 +5,11 @@ import App from "./App.svelte";
 import type { Sound, Voice } from "./api";
 import { cast } from "./cast";
 import { read, show } from "./keys";
+import { notesIn, speak } from "./language.svelte";
 import { groups } from "./maker";
 import { shape } from "./mouth";
+import { en } from "./words/en";
+import { pt } from "./words/pt";
 
 const invoke = vi.hoisted(() => vi.fn());
 type Listener = (event: { payload: unknown }) => void;
@@ -27,7 +30,7 @@ const plain: Sound = {
   chop_hz: 12, warm: 0, bright: 0, close: 0, metal: 0, echo: 0, echo_ms: 260, room: 0, size: 0.5,
 };
 const voiceWith = (some: Partial<Voice> = {}): Voice => ({
-  on: false, voice: "sexy-man", tone: 0, favorites: [], mine: [], keys: {}, clean: true, cable: true, restart: false,
+  language: "pt", on: false, voice: "sexy-man", tone: 0, favorites: [], mine: [], keys: {}, clean: true, cable: true, restart: false,
   mics: [{ id: "headset", name: "Headset USB" }], mic: null, using: "Headset USB", live: false, hearing: false,
   phrase: "none", problem: null, ...some,
 });
@@ -40,10 +43,12 @@ const turn = (some: Partial<Voice>) => (now = { ...now, ...some });
 beforeEach(() => {
   cleanup();
   listeners.clear();
+  speak("pt");
   now = voiceWith();
   answers = {
     voice: () => now,
     level: () => 0.4,
+    set_language: ({ language }: { language: Voice["language"] }) => turn({ language }),
     version: () => "1.0.0",
     find_update: () => null,
     set_voice: ({ on }: { on: boolean }) => turn({ on }),
@@ -68,17 +73,18 @@ beforeEach(() => {
 });
 const calls = (command: string) => invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const stage = () => within(screen.getByRole("region", { name: "Voz escolhida" }));
+const stage = () => within(screen.getByRole("region", { name: /^(Voz escolhida|Chosen voice)$/ }));
 async function open(some: Partial<Voice> = {}) {
   turn(some);
   render(App);
-  await screen.findByRole("region", { name: "Voz escolhida" });
+  await screen.findByRole("region", { name: /^(Voz escolhida|Chosen voice)$/ });
 }
 
 test("cada voz pronta tem um cartaz, com nome único", async () => {
   await open();
-  for (const { name } of cast) expect(screen.getAllByRole("button", { name }).length).toBe(1);
-  expect(new Set(cast.map(({ id }) => id)).size).toBe(cast.length);
+  for (const { id } of cast) expect(screen.getAllByRole("button", { name: pt.voices[id].name }).length).toBe(1);
+  expect(cast.map(({ id }) => id).sort()).toEqual(Object.keys(pt.voices).sort());
+  expect(new Set(Object.values(en.voices).map(({ name }) => name)).size).toBe(cast.length);
 });
 
 test("escolher uma voz a leva para o palco", async () => {
@@ -118,7 +124,7 @@ test("depois de instalar, pede para reiniciar o PC", async () => {
 test("o que deu errado aparece, com a saída para o microfone bloqueado", async () => {
   await open();
   answers.set_voice = () => {
-    throw "O Windows está com o microfone bloqueado para os programas.";
+    throw { code: "mic-blocked", detail: null };
   };
   await userEvent.click(button("Ligar a voz"));
   expect((await stage().findByRole("alert")).textContent).toContain("bloqueado");
@@ -275,6 +281,9 @@ test("os atalhos se leem como no teclado", () => {
   expect(show("shift+control+KeyV")).toBe("Ctrl + Shift + V");
   expect(show("Numpad7")).toBe("Num 7");
   expect(show("F9")).toBe("F9");
+  expect(show("control+ArrowUp")).toBe("Ctrl + seta para cima");
+  speak("en");
+  expect(show("control+ArrowUp")).toBe("Ctrl + Up arrow");
   expect(read(new KeyboardEvent("keydown", { key: "1", code: "Digit1", altKey: true }))).toBe("Alt+Digit1");
   expect(read(new KeyboardEvent("keydown", { key: "Alt", code: "AltLeft", altKey: true }))).toBeNull();
 });
@@ -284,12 +293,12 @@ test("cada controle do editor mostra o que grava, sem passar das pontas", () => 
     for (const start of [plain, { ...plain, aim: 82 }]) {
       for (const value of [slider.min, (slider.min + slider.max) / 2, slider.max]) {
         const at = slider.get(slider.set(start, value));
-        expect(at, slider.name).toBeGreaterThanOrEqual(slider.min);
-        expect(at, slider.name).toBeLessThanOrEqual(slider.max);
+        expect(at, slider.id).toBeGreaterThanOrEqual(slider.min);
+        expect(at, slider.id).toBeLessThanOrEqual(slider.max);
       }
     }
     const middle = Math.round((slider.min + slider.max) / 2 / slider.step) * slider.step;
-    expect(slider.get(slider.set(plain, middle)), slider.name).toBe(middle);
+    expect(slider.get(slider.set(plain, middle)), slider.id).toBe(middle);
   }
 });
 
@@ -297,4 +306,121 @@ test("a boca abre com a fala", () => {
   const lips = { kind: "lips", color: "#000" } as const;
   expect(shape(lips, 1).floor - shape(lips, 1).teeth).toBeGreaterThan(shape(lips, 0).floor - shape(lips, 0).teeth + 30);
   expect(shape(lips, 0.5).outer).not.toContain("NaN");
+});
+
+/** Tudo o que a pessoa lê ou ouve na tela agora. */
+function spoken(): string[] {
+  const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const found: string[] = [];
+  while (all.nextNode()) found.push(all.currentNode.textContent ?? "");
+  for (const one of document.querySelectorAll("*")) {
+    // O botão que troca de língua fala a outra de propósito.
+    if (one.hasAttribute("lang")) continue;
+    for (const name of ["aria-label", "title", "placeholder", "aria-valuetext"]) found.push(one.getAttribute(name) ?? "");
+  }
+  return found.map((text) => text.trim()).filter(Boolean);
+}
+/** Todas as frases de uma língua. */
+const phrases = (words: unknown): string[] =>
+  typeof words === "string" ? [words] : typeof words === "object" && words ? Object.values(words).flatMap(phrases) : [];
+// "English" está escrito assim nas duas telas.
+const english = new Set([...phrases(en), pt.otherLanguage]);
+const onlyPortuguese = phrases(pt).filter((text) => !english.has(text));
+const noPortuguese = (where: string) => {
+  const inside = (text: string) => onlyPortuguese.some((one) => text === one || (one.length > 12 && text.includes(one)));
+  expect(spoken().filter(inside), where).toEqual([]);
+};
+
+test("o botão English passa a tela inteira para inglês, e volta", async () => {
+  answers.find_update = () => ({ version: "1.2.0", notes: "- Mais vozes.\n\n### English\n\n- More voices." });
+  await open({ mine: [boss], favorites: ["demon"], keys: { demon: "Control+ArrowUp" } });
+  await userEvent.click(button("English"));
+  expect(calls("set_language")).toEqual([{ language: "en" }]);
+  expect(document.documentElement.lang).toBe("en");
+  expect(screen.getByRole("region", { name: "Chosen voice" })).toBeTruthy();
+  expect(button("Turn voice on")).toBeTruthy();
+  expect(screen.getByText("- More voices.")).toBeTruthy();
+  noPortuguese("as vozes");
+  for (const tab of ["People", "Creatures", "Machines", "Places", "Favorites", "Mine"]) {
+    await userEvent.click(button(tab));
+    noPortuguese(tab);
+  }
+  await userEvent.click(button("Settings"));
+  noPortuguese("os ajustes");
+  await userEvent.click(button("Back to voices"));
+  await userEvent.click(button("Create voice"));
+  await screen.findByRole("slider", { name: "Growl" });
+  noPortuguese("o editor");
+  await userEvent.click(button("Cancel"));
+  for (const some of [
+    { on: true }, { on: true, live: true }, { hearing: true }, { phrase: "recording" }, { phrase: "playing" },
+    { phrase: "ready" }, { voice: boss.id }, { cable: false }, { cable: false, restart: true }, { tone: -3 },
+  ] satisfies Partial<Voice>[]) {
+    now = voiceWith({ language: "en", mine: [boss], ...some });
+    tell("voice");
+    await new Promise((done) => setTimeout(done));
+    noPortuguese(JSON.stringify(some));
+  }
+  await userEvent.click(button("Português"));
+  expect(calls("set_language").at(-1)).toEqual({ language: "pt" });
+  expect(document.documentElement.lang).toBe("pt-BR");
+  expect(button("Ligar a voz")).toBeTruthy();
+});
+
+test("sem favoritas nem vozes próprias, os convites também mudam de língua", async () => {
+  await open({ language: "en" });
+  await userEvent.click(button("Favorites"));
+  expect(screen.getByText("No favorites yet")).toBeTruthy();
+  await userEvent.click(button("Mine"));
+  expect(screen.getByText("No voices of yours yet")).toBeTruthy();
+  noPortuguese("os convites");
+});
+
+test("os ajustes também trocam a língua", async () => {
+  await open({ language: "en" });
+  await userEvent.click(button("Settings"));
+  expect(button("English").getAttribute("aria-pressed")).toBe("true");
+  await userEvent.click(button("Português (Brasil)"));
+  expect(screen.getByRole("heading", { name: "Ajustes" })).toBeTruthy();
+});
+
+test("um erro na tela muda de língua junto, com o que só o Windows sabe", async () => {
+  await open();
+  answers.set_voice = () => {
+    throw { code: "sound", detail: "0x88890004" };
+  };
+  await userEvent.click(button("Ligar a voz"));
+  expect((await stage().findByRole("alert")).textContent).toContain("O Windows não deixou usar o som: 0x88890004");
+  answers.set_language = () => {
+    throw { code: "file", detail: "voz.json" };
+  };
+  await userEvent.click(button("English"));
+  expect((await stage().findByRole("alert")).textContent).toContain("voz.json");
+  now = voiceWith({ language: "en", problem: { code: "no-mic", detail: null } });
+  tell("voice");
+  await waitFor(() => expect(button("Turn voice on")).toBeTruthy());
+  expect(stage().getByRole("alert").textContent).toContain("Couldn’t read or save voz.json");
+});
+
+test("as novidades aparecem na língua da pessoa, e as antigas só em português", () => {
+  const both = "- **Inglês** no app.\r\n\r\n### English\r\n\r\n- The app speaks **English**.";
+  expect(notesIn("pt", both)).toBe("- Inglês no app.");
+  expect(notesIn("en", both)).toBe("- The app speaks English.");
+  expect(notesIn("en", "- Mais vozes.")).toBe("- Mais vozes.");
+});
+
+test("nenhuma frase fica escrita direto na tela, fora dos arquivos de palavras", () => {
+  const files = import.meta.glob<string>(["./*.svelte", "!./Mouth.svelte"], { query: "?raw", import: "default", eager: true });
+  const names = ["SmoothVoicer", "English", "Português (Brasil)", "Tab", "Escape", "VB-CABLE"];
+  expect(Object.keys(files).length).toBeGreaterThan(5);
+  for (const [file, source] of Object.entries(files)) {
+    const code = source.replace(/<style[\s\S]*<\/style>|<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+    // Uma conta não é uma frase: só o que fica em volta dela.
+    const literals = [...code.matchAll(/["'`]([^"'`\n]*)["'`]/g)].map(([, text]) => (text ?? "").replace(/\$?\{[^}]*\}/g, ""));
+    let markup = code.replace(/<script[\s\S]*?<\/script>/g, "");
+    for (let before = ""; before !== markup; ) [before, markup] = [markup, markup.replace(/\{[^{}]*\}/g, "")];
+    const texts = [...markup.matchAll(/>([^<>]+)</g)].map(([, text]) => text ?? "");
+    const loose = [...literals.filter((text) => !text.startsWith("./") && /[A-ZÀ-Ú][a-zà-ú]{2,}|[à-ú]/.test(text)), ...texts.filter((text) => /[a-zà-ú]{2,}/i.test(text))];
+    expect(loose.map((text) => text.trim()).filter((text) => !names.includes(text)), file).toEqual([]);
+  }
 });

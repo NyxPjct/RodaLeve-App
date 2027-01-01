@@ -1,4 +1,5 @@
 /** Os atalhos de teclado, como o programa os guarda e como a pessoa os lê. */
+import { words } from "./language.svelte";
 
 const MODIFIERS = ["Control", "Alt", "Shift", "Meta"];
 const NAMES: Record<string, string> = {
@@ -7,11 +8,6 @@ const NAMES: Record<string, string> = {
   alt: "Alt",
   shift: "Shift",
   super: "Windows",
-  arrowup: "seta para cima",
-  arrowdown: "seta para baixo",
-  arrowleft: "seta para a esquerda",
-  arrowright: "seta para a direita",
-  space: "Espaço",
   enter: "Enter",
   pageup: "Page Up",
   pagedown: "Page Down",
@@ -19,7 +15,6 @@ const NAMES: Record<string, string> = {
   numpadsubtract: "Num -",
   numpadmultiply: "Num *",
   numpaddivide: "Num /",
-  numpaddecimal: "Num ,",
   numpadenter: "Num Enter",
 };
 const ORDER = ["Ctrl", "Alt", "Shift", "Windows"];
@@ -38,8 +33,9 @@ export function read(event: KeyboardEvent): string | null {
 
 /** "shift+control+KeyV" vira "Ctrl + Shift + V". */
 export function show(key: string): string {
+  const names: Record<string, string> = { ...NAMES, ...words().keyNames };
   const parts = key.split("+").map((part) => {
-    const known = NAMES[part.toLowerCase()];
+    const known = names[part.toLowerCase()];
     return known ?? part.replace(/^(Key|Digit)/, "").replace(/^Numpad/, "Num ");
   });
   const held = ORDER.filter((name) => parts.includes(name));

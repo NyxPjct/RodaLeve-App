@@ -25,6 +25,10 @@ pub enum CableError {
     Download(#[from] DownloadError),
     #[error("Sem a sua permissão, o Windows não deixa mexer no microfone virtual.")]
     Denied,
+    #[error("O instalador da VB-Audio não abriu.")]
+    Closed,
+    #[error("O instalador da VB-Audio demorou demais.")]
+    Slow,
     #[error("O instalador da VB-Audio não funcionou: {0}")]
     Failed(#[from] io::Error),
 }
@@ -90,12 +94,12 @@ fn run_as_admin(exe: &Path, arguments: &str) -> Result<(), CableError> {
             }
         })?;
         if info.hProcess.is_invalid() {
-            return Err(io::Error::other("ele não abriu").into());
+            return Err(CableError::Closed);
         }
         let ended = WaitForSingleObject(info.hProcess, LIMIT);
         let _ = CloseHandle(info.hProcess);
         if ended != WAIT_OBJECT_0 {
-            return Err(io::Error::other("ele demorou demais").into());
+            return Err(CableError::Slow);
         }
     }
     Ok(())

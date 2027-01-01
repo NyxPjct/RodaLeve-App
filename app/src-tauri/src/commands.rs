@@ -1,8 +1,10 @@
 //! O que a tela pode pedir. Quem muda algo devolve a situação completa e atual.
 
-use crate::keys;
+use crate::{keys, tray};
 use serde::{Deserialize, Serialize};
 use smoothvoicer_core::{
+    problem::{Code, Problem},
+    program::Language,
     update::{self, News, Source},
     voice::{Mine, Voice, VoiceError, VoiceView, cable, sound::Sound},
 };
@@ -10,7 +12,7 @@ use std::{path::PathBuf, process::Command, sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;
 
-type Reply<T> = Result<T, String>;
+type Reply<T> = Result<T, Problem>;
 
 pub struct App {
     voice: Arc<Voice>,
@@ -45,7 +47,7 @@ impl App {
         let voice = Arc::clone(&self.voice);
         tauri::async_runtime::spawn_blocking(move || work(&voice))
             .await
-            .map_err(message)
+            .map_err(other)
     }
 
     /// Muda a voz e devolve como ela ficou.
@@ -54,7 +56,7 @@ impl App {
         change: impl FnOnce(&Voice) -> Result<(), VoiceError> + Send + 'static,
     ) -> Reply<VoiceView> {
         self.run(move |voice| {
-            change(voice).map_err(message)?;
+            change(voice).map_err(problem)?;
             Ok(voice.view())
         })
         .await?
@@ -66,7 +68,7 @@ impl App {
         let folder = self.data.join(CABLE);
         let setup = cable::download(&folder, progress(app))
             .await
-            .map_err(message)?;
+            .map_err(problem)?;
         let view = self
             .change(move |voice| {
                 let done = if install {
@@ -110,14 +112,34 @@ pub const UPDATE: &str = "atualizacao";
 /// Pasta do instalador do microfone virtual.
 const CABLE: &str = "microfone-virtual";
 
-fn message(error: impl std::error::Error) -> String {
+/// Anota no diário o que deu errado e prepara para a tela.
+fn problem(error: impl std::error::Error + Into<Problem>) -> Problem {
     tracing::warn!("{error:?}");
-    error.to_string()
+    error.into()
+}
+
+/// O mesmo, para o que não tem um código.
+fn other(error: impl std::error::Error) -> Problem {
+    tracing::warn!("{error:?}");
+    Code::Other.with(error)
 }
 
 #[tauri::command]
 pub async fn voice(state: State<'_, App>) -> Reply<VoiceView> {
     state.run(Voice::view).await
+}
+
+#[tauri::command]
+pub async fn set_language(
+    app: AppHandle,
+    state: State<'_, App>,
+    language: Language,
+) -> Reply<VoiceView> {
+    let view = state
+        .change(move |voice| voice.set_language(language))
+        .await?;
+    tray::speak(&app, view.language);
+    Ok(view)
 }
 
 /// O volume da fala, de 0 a 1.
@@ -241,15 +263,15 @@ pub async fn set_key(
             let key = key.map(|key| keys::check(&key)).transpose();
             let before = voice.keys();
             let result = key.and_then(|key| {
-                voice.set_key(&what, key.clone()).map_err(message)?;
+                voice.set_key(&what, key.clone()).map_err(problem)?;
                 let taken = keys::listen(&app, voice);
                 match key.filter(|key| taken.contains(key)) {
-                    Some(_) => Err("Outro programa já usa essa combinação.".to_owned()),
+                    Some(_) => Err(Code::KeyTaken.into()),
                     None => Ok(()),
                 }
             });
             if result.is_err() {
-                voice.set_keys(before).map_err(message)?;
+                voice.set_keys(before).map_err(problem)?;
                 keys::listen(&app, voice);
             }
             result.map(|()| voice.view())
@@ -288,7 +310,7 @@ pub fn open_link(link: Link) -> Reply<()> {
         .arg(address)
         .spawn()
         .map(drop)
-        .map_err(message)
+        .map_err(other)
 }
 
 /// A versão instalada.
@@ -300,30 +322,26 @@ pub fn version() -> &'static str {
 /// `None`: esta já é a mais nova.
 #[tauri::command]
 pub async fn find_update() -> Reply<Option<News>> {
-    let source = Source::built_in().ok_or(
-        "Esta cópia foi montada fora do repositório, então não sabe onde procurar versão nova.",
-    )?;
-    update::newer(&source, version()).await.map_err(message)
+    let source = Source::built_in().ok_or(Code::NoSource)?;
+    update::newer(&source, version()).await.map_err(problem)
 }
 
 /// Baixa a versão nova, abre o instalador dela e sai. O instalador abre o programa de novo.
 #[tauri::command]
 pub async fn update(app: AppHandle, state: State<'_, App>) -> Reply<()> {
     let _tools = state.tools.lock().await;
-    let news = find_update()
-        .await?
-        .ok_or("O SmoothVoicer já está na versão mais nova.")?;
+    let news = find_update().await?.ok_or(Code::Newest)?;
     let folder = state.data.join(UPDATE);
     let installer = news
         .download(&folder, progress(&app))
         .await
-        .map_err(message)?;
+        .map_err(problem)?;
     Command::new(&installer)
         // Só uma barra de progresso; mantém os ajustes e os atalhos; abre de novo no fim.
         .args(["/P", "/UPDATE", "/NS", "/R"])
         .current_dir(&folder)
         .spawn()
-        .map_err(message)?;
+        .map_err(other)?;
     app.exit(0);
     Ok(())
 }

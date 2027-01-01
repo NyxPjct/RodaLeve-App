@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { chooseMic, openLink, setClean, type Voice } from "./api";
+  import { chooseMic, openLink, setClean, setLanguage, type Language, type Voice } from "./api";
   import Key from "./Key.svelte";
+  import { explain, words } from "./language.svelte";
 
   let {
     voice,
@@ -9,35 +10,56 @@
     onremove,
   }: { voice: Voice; busy: boolean; onvoice: (voice: Voice) => void; onremove: () => void } = $props();
 
-  let error = $state("");
+  /** Cada uma escrita nela mesma. */
+  const LANGUAGES: [Language, string][] = [
+    ["pt", "Português (Brasil)"],
+    ["en", "English"],
+  ];
+
+  let text = $derived(words().settings);
+  let error = $state.raw<unknown>(null);
   let asking = $state(false);
   let gone = $derived(voice.mic !== null && !voice.mics.some((mic) => mic.id === voice.mic));
 
   async function change(doing: Promise<Voice>) {
-    error = "";
+    error = null;
     try {
       onvoice(await doing);
     } catch (reason) {
-      error = String(reason);
+      error = reason;
     }
   }
 </script>
 
 <div class="page">
-  <h2>Ajustes</h2>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <h2>{text.title}</h2>
+  {#if error}<p class="error" role="alert">{explain(error)}</p>{/if}
+
+  <section aria-labelledby="language-title">
+    <h3 id="language-title">{text.language}</h3>
+    <div class="row">
+      {#each LANGUAGES as [id, name] (id)}
+        <button
+          class="pick"
+          lang={id === "pt" ? "pt-BR" : id}
+          aria-pressed={voice.language === id}
+          onclick={() => change(setLanguage(id))}>{name}</button
+        >
+      {/each}
+    </div>
+  </section>
 
   <section aria-labelledby="mic-title">
-    <h3 id="mic-title">Microfone</h3>
+    <h3 id="mic-title">{text.mic}</h3>
     <label>
-      O seu microfone
+      {text.yourMic}
       <select value={voice.mic ?? ""} onchange={(event) => change(chooseMic(event.currentTarget.value || null))}>
-        <option value="">O que o Windows usa</option>
+        <option value="">{text.windowsMic}</option>
         {#each voice.mics as mic (mic.id)}<option value={mic.id}>{mic.name}</option>{/each}
-        {#if gone}<option value={voice.mic}>O que você escolheu (desconectado)</option>{/if}
+        {#if gone}<option value={voice.mic}>{text.goneMic}</option>{/if}
       </select>
     </label>
-    {#if voice.using}<p>Valendo agora: {voice.using}.</p>{/if}
+    {#if voice.using}<p>{text.using(voice.using)}</p>{/if}
     <label class="switch">
       <input
         type="checkbox"
@@ -45,57 +67,54 @@
         checked={voice.clean}
         onchange={(event) => change(setClean(event.currentTarget.checked))}
       />
-      <span>Tirar o barulho do fundo<small>Teclado, ventilador e chiado somem enquanto você fala.</small></span>
+      <span>{text.clean}<small>{text.cleanAbout}</small></span>
     </label>
   </section>
 
   <section aria-labelledby="keys-title">
-    <h3 id="keys-title">Atalhos</h3>
-    <p>Funcionam com o jogo aberto. Cada voz também pode ter o seu, embaixo do nome dela.</p>
+    <h3 id="keys-title">{text.keys}</h3>
+    <p>{text.keysAbout}</p>
     <dl>
       <div>
-        <dt>Ligar e desligar</dt>
-        <dd><Key what="toggle" name="Ligar e desligar" saved={voice.keys.toggle} {onvoice} /></dd>
+        <dt>{text.toggle}</dt>
+        <dd><Key what="toggle" name={text.toggle} saved={voice.keys.toggle} {onvoice} /></dd>
       </div>
       <div>
-        <dt>Próxima favorita</dt>
-        <dd><Key what="next" name="Próxima favorita" saved={voice.keys.next} {onvoice} /></dd>
+        <dt>{text.next}</dt>
+        <dd><Key what="next" name={text.next} saved={voice.keys.next} {onvoice} /></dd>
       </div>
     </dl>
   </section>
 
   <section aria-labelledby="game-title">
-    <h3 id="game-title">No jogo</h3>
-    <p>
-      Deixe o microfone do jogo ou do Discord em “Padrão”. Se ele não tiver essa opção, escolha “CABLE Output”. A voz
-      mudada sai um pouquinho depois da sua: é o tempo de transformar.
-    </p>
-    <p>Ao desligar a voz ou sair do SmoothVoicer, o Windows volta para o seu microfone de verdade.</p>
+    <h3 id="game-title">{text.game}</h3>
+    <p>{text.gameMic}</p>
+    <p>{text.gameBack}</p>
   </section>
 
   {#if voice.cable}
     <section aria-labelledby="cable-title">
-      <h3 id="cable-title">Microfone virtual</h3>
+      <h3 id="cable-title">{text.cable}</h3>
       <p>
-        É o <button class="link" onclick={() => openLink("cable")}>VB-CABLE</button>, da VB-Audio, grátis e mantido por
-        doações. Sem ele, os jogos não ouvem a voz mudada.
+        {text.cableAbout.before}
+        <button class="link" onclick={() => openLink("cable")}>VB-CABLE</button>{text.cableAbout.after}
       </p>
       <div class="row">
         {#if asking}
-          <button disabled={busy} onclick={onremove}>{busy ? "Tirando…" : "Tirar mesmo"}</button>
-          <button disabled={busy} onclick={() => (asking = false)}>Deixar</button>
+          <button disabled={busy} onclick={onremove}>{busy ? text.removing : text.reallyRemove}</button>
+          <button disabled={busy} onclick={() => (asking = false)}>{text.keep}</button>
         {:else}
-          <button onclick={() => (asking = true)}>Tirar do PC</button>
+          <button onclick={() => (asking = true)}>{text.remove}</button>
         {/if}
       </div>
     </section>
   {/if}
 
   <section aria-labelledby="about-title">
-    <h3 id="about-title">Sobre</h3>
+    <h3 id="about-title">{text.about}</h3>
     <p>
-      O SmoothVoicer é grátis e de <button class="link" onclick={() => openLink("project")}>código aberto</button>. A sua
-      voz é transformada aqui no PC e não vai para a internet.
+      {text.aboutText.before}
+      <button class="link" onclick={() => openLink("project")}>{text.aboutText.link}</button>{text.aboutText.after}
     </p>
   </section>
 </div>
@@ -192,5 +211,10 @@
   .row {
     display: flex;
     gap: 0.75rem;
+  }
+  .pick[aria-pressed="true"] {
+    border-color: var(--dente);
+    background: var(--dente);
+    color: var(--garganta);
   }
 </style>

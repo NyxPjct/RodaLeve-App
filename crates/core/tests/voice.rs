@@ -1,8 +1,12 @@
 //! O modificador de voz em um Windows de mentira: o microfone da pessoa tem que voltar sempre.
 
-use smoothvoicer_core::voice::{
-    Audio, Device, Kind, Mine, Mix, NEXT, PhraseView, Recording, Role, Route, Stream, TOGGLE,
-    Voice, VoiceError, VoiceView, Way, id_of, rescue, sound::Sound,
+use smoothvoicer_core::{
+    problem::{Code, Problem},
+    program::Language,
+    voice::{
+        Audio, Device, Kind, Mine, Mix, NEXT, PhraseView, Recording, Role, Route, Stream, TOGGLE,
+        Voice, VoiceError, VoiceView, Way, id_of, rescue, sound::Sound,
+    },
 };
 use std::{
     io,
@@ -32,6 +36,9 @@ struct World {
     full: bool,
     /// A frase que está tocando, e em que voz.
     phrase: Option<(usize, Mix)>,
+    language: Language,
+    /// Como o Windows recusa abrir o som.
+    closed: Option<io::ErrorKind>,
 }
 
 #[derive(Clone)]
@@ -133,6 +140,9 @@ impl Audio for Fake {
     fn now_ms(&self) -> u64 {
         self.world().now
     }
+    fn language(&self) -> Language {
+        self.world().language
+    }
     fn devices(&self) -> io::Result<Vec<Device>> {
         Ok(self.world().devices.clone())
     }
@@ -175,6 +185,9 @@ impl Audio for Fake {
     fn open(&self, route: &Route, mix: Mix) -> io::Result<Box<dyn Stream>> {
         let mut world = self.world();
         assert!(world.playing.is_none(), "um por vez");
+        if let Some(why) = world.closed {
+            return Err(why.into());
+        }
         world.playing = Some((route.clone(), mix));
         world.opened += 1;
         world.broken = false;
@@ -451,7 +464,7 @@ fn a_phrase_is_heard_in_each_voice() {
     voice.stop();
     let view = voice.view();
     assert_eq!(view.phrase, PhraseView::None);
-    assert!(view.problem.unwrap().contains("Não ouvi"));
+    assert_eq!(view.problem, Some(Code::Unheard.into()));
 
     // Um segundo de fala no meio de três de silêncio.
     let mut said = vec![0.0; 3 * 48_000];
@@ -738,12 +751,74 @@ fn problems_are_told_and_nothing_stays_half_done() {
     }
     fake.world().heard = true;
     fake.wait(&voice, 6_000);
-    let problem = voice.view().problem.unwrap();
-    assert!(problem.contains("microfone"), "{problem}");
+    assert_eq!(voice.view().problem, Some(Code::NoMic.into()));
     fake.world().devices.push(device("interno", Way::In));
     fake.wait(&voice, 6_000);
     let view = voice.view();
     assert!(view.live && view.problem.is_none(), "{:?}", view.problem);
+}
+
+/// A tela diz o que fazer em cada caso, então ela precisa saber qual é.
+#[test]
+fn a_sound_that_does_not_open_says_why() {
+    let other = Problem {
+        code: Code::Sound,
+        detail: Some(io::Error::from(io::ErrorKind::NotFound).to_string()),
+    };
+    for (why, problem) in [
+        (io::ErrorKind::PermissionDenied, Code::MicBlocked.into()),
+        (io::ErrorKind::ResourceBusy, Code::SoundBusy.into()),
+        (io::ErrorKind::TimedOut, Code::SoundSilent.into()),
+        (io::ErrorKind::NotFound, other),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = pc(true);
+        let voice = voice(&fake, dir.path());
+        voice.set_on(true).unwrap();
+        fake.world().heard = true;
+        fake.world().closed = Some(why);
+        fake.wait(&voice, 1_000);
+        assert_eq!(voice.view().problem, Some(problem));
+    }
+}
+
+/// Na primeira vez, a tela fala a língua do Windows. Depois, a que a pessoa escolheu.
+#[test]
+fn the_language_starts_as_the_one_of_windows_and_stays_as_chosen() {
+    for (windows, other) in [
+        (Language::English, Language::Portuguese),
+        (Language::Portuguese, Language::English),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = pc(true);
+        fake.world().language = windows;
+        let one = voice(&fake, dir.path());
+        assert_eq!(one.view().language, windows);
+        // Mexer em outra coisa não muda a língua na próxima vez.
+        one.choose("orc").unwrap();
+        assert_eq!(voice(&fake, dir.path()).view().language, windows);
+        one.set_language(other).unwrap();
+        assert_eq!(one.language(), other);
+        assert_eq!(voice(&fake, dir.path()).view().language, other);
+    }
+}
+
+/// Até a 1.0.0 só havia português. Quem já usava não pode abrir o programa e achar outra língua.
+#[test]
+fn whoever_already_had_the_app_stays_in_portuguese() {
+    for (file, saved) in [
+        ("voz.json", r#"{"voice":"orc","on":false}"#),
+        ("jogos/voz.json", r#"{"kind":"monster","tone":2}"#),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, saved).unwrap();
+        let fake = pc(true);
+        fake.world().language = Language::English;
+        let view = voice(&fake, dir.path()).view();
+        assert_eq!(view.language, Language::Portuguese, "{file}");
+    }
 }
 
 /// Desinstalaram o microfone virtual com a voz ligada: o Windows já escolheu outro, e fica.

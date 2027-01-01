@@ -1,5 +1,37 @@
 //! O nome do programa no Windows e como ele abre.
 
+use serde::{Deserialize, Serialize};
+
+/// A língua da tela e do ícone perto do relógio.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "pt")]
+    Portuguese,
+    #[serde(rename = "en")]
+    English,
+}
+
+impl Language {
+    /// Para o número que o Windows dá a uma língua. Quem não lê português tem mais chance com o inglês.
+    pub fn of(id: u16) -> Self {
+        /// A parte do número que não diz o país.
+        const LANGUAGE: u16 = 0x3ff;
+        const PORTUGUESE: u16 = 0x16;
+        if id & LANGUAGE == PORTUGUESE {
+            Self::Portuguese
+        } else {
+            Self::English
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn of_windows() -> Self {
+        // SAFETY: só lê a língua em que o Windows mostra os menus.
+        Self::of(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
+    }
+}
+
 /// O nome que a pessoa vê.
 pub const NAME: &str = "SmoothVoicer";
 /// Abre sem janela, só com o ícone perto do relógio. É como o Windows abre o programa ao ligar.

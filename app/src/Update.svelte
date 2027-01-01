@@ -1,14 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { findUpdate, onProgress, update, version, type News, type Progress } from "./api";
+  import { explain, language, notesIn, words } from "./language.svelte";
+
+  let text = $derived(words().update);
 
   let current = $state("");
   let news = $state<News | null>(null);
   let busy = $state<"search" | "download" | "install" | null>("search");
   let progress = $state<Progress | null>(null);
-  /** O que a pessoa pediu e deu certo ou errado. */
-  let answer = $state("");
-  let error = $state("");
+  /** A pessoa procurou, e não há versão mais nova. */
+  let newest = $state(false);
+  let error = $state.raw<unknown>(null);
+  let notes = $derived(notesIn(language(), news?.notes ?? ""));
 
   onMount(() => {
     version().then(
@@ -28,12 +32,13 @@
 
   async function search() {
     busy = "search";
-    answer = error = "";
+    newest = false;
+    error = null;
     try {
       news = await findUpdate();
-      if (!news) answer = "Você já está na versão mais nova.";
+      newest = !news;
     } catch (reason) {
-      error = String(reason);
+      error = reason;
     }
     busy = null;
   }
@@ -41,41 +46,40 @@
   async function install() {
     busy = "download";
     progress = null;
-    error = "";
+    error = null;
     try {
       await update();
       busy = "install";
     } catch (reason) {
-      error = String(reason);
+      error = reason;
       busy = null;
     }
   }
 </script>
 
-<footer class={{ news }} aria-label="Versão do SmoothVoicer">
+<footer class={{ news }} aria-label={text.label}>
   {#if news}
-    <strong>Versão {news.version} pronta</strong>
+    <strong>{text.ready(news.version)}</strong>
     {#if busy === "install"}
-      <span role="status">Instalando. O SmoothVoicer fecha e abre de novo sozinho.</span>
+      <span role="status">{text.installing}</span>
     {:else}
-      <button disabled={busy !== null} onclick={install}>{busy === "download" ? "Baixando…" : "Atualizar agora"}</button>
+      <button disabled={busy !== null} onclick={install}>{busy === "download" ? text.downloading : text.install}</button>
       {#if busy === "download" && progress}
-        <progress aria-label="Download da atualização" value={progress.done} max={progress.total ?? undefined}
-        ></progress>
+        <progress aria-label={text.progress} value={progress.done} max={progress.total ?? undefined}></progress>
       {/if}
     {/if}
-    {#if news.notes.trim()}
+    {#if notes}
       <details>
-        <summary>O que mudou</summary>
-        <p>{news.notes.trim()}</p>
+        <summary>{text.notes}</summary>
+        <p>{notes}</p>
       </details>
     {/if}
   {:else}
-    <span>Versão {current}</span>
-    <button class="link" disabled={busy !== null} onclick={search}>Procurar atualização</button>
-    {#if answer}<span role="status">{answer}</span>{/if}
+    <span>{text.version(current)}</span>
+    <button class="link" disabled={busy !== null} onclick={search}>{text.search}</button>
+    {#if newest}<span role="status">{text.newest}</span>{/if}
   {/if}
-  {#if error}<span class="error" role="alert">{error}</span>{/if}
+  {#if error}<span class="error" role="alert">{explain(error)}</span>{/if}
 </footer>
 
 <style>

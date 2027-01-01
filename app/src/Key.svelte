@@ -1,6 +1,7 @@
 <script lang="ts">
   import { readKeys, setKey, type Voice } from "./api";
   import { read, show } from "./keys";
+  import { explain, words } from "./language.svelte";
 
   /** `what`: uma voz, `toggle` ou `next`. `name`: o que o atalho faz. */
   let {
@@ -8,15 +9,15 @@
     name,
     saved,
     onvoice,
-    empty = "Criar atalho",
+    empty = words().key.create,
   }: { what: string; name: string; saved: string | undefined; onvoice: (voice: Voice) => void; empty?: string } =
     $props();
 
   let reading = $state(false);
-  let error = $state("");
+  let error = $state.raw<unknown>(null);
 
   async function start() {
-    error = "";
+    error = null;
     reading = true;
     await readKeys(true).catch(() => {});
   }
@@ -30,7 +31,7 @@
     try {
       onvoice(await setKey(what, key));
     } catch (reason) {
-      error = String(reason);
+      error = reason;
     }
   }
   function press(event: KeyboardEvent) {
@@ -47,12 +48,12 @@
 
 <span class="key">
   <button class="link" aria-label="{name}: {saved ? show(saved) : empty}" onclick={start} onkeydown={press} onblur={stop}>
-    {reading ? "Aperte as teclas…" : saved ? show(saved) : empty}
+    {reading ? words().key.press : saved ? show(saved) : empty}
   </button>
   {#if saved && !reading}
-    <button class="link remove" aria-label="Tirar o atalho: {name}" onclick={() => keep(null)}>Tirar</button>
+    <button class="link remove" aria-label={words().key.removeOf(name)} onclick={() => keep(null)}>{words().key.remove}</button>
   {/if}
-  {#if error}<span class="error" role="alert">{error}</span>{/if}
+  {#if error}<span class="error" role="alert">{explain(error)}</span>{/if}
 </span>
 
 <style>

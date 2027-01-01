@@ -14,6 +14,13 @@ pub struct StoreError {
     error: io::Error,
 }
 
+impl StoreError {
+    /// O arquivo e o aviso do Windows.
+    pub(crate) fn detail(&self) -> String {
+        format!("{}: {}", self.path.display(), self.error)
+    }
+}
+
 /// Grava ao lado e troca de uma vez, para nunca sobrar um arquivo pela metade.
 pub(crate) fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
     let beside = path.with_extension("novo");

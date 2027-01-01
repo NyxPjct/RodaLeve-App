@@ -6,7 +6,7 @@ use super::{
     pace::{Pace, ROOM, stretch},
     sound::{BLOCK, Changer, RATE},
 };
-use crate::program;
+use crate::program::{self, Language};
 use std::{
     ffi::c_void,
     io,
@@ -173,16 +173,13 @@ fn set_default(id: &str, roles: &[ERole]) -> windows::core::Result<()> {
     }
 }
 
-/// O que deu errado, com o que a pessoa pode fazer.
+/// O que deu errado. Os casos que a pessoa consegue resolver vão com um tipo que a biblioteca padrão conhece.
 fn explain(error: windows::core::Error) -> io::Error {
     let code = error.code();
     if code == E_ACCESSDENIED {
-        io::Error::other(
-            "o acesso ao microfone está bloqueado. Abra Configurações, Privacidade, Microfone, e \
-             permita para os aplicativos da área de trabalho",
-        )
+        io::ErrorKind::PermissionDenied.into()
     } else if code == AUDCLNT_E_DEVICE_IN_USE {
-        io::Error::other("outro programa está usando o aparelho de som só para ele")
+        io::ErrorKind::ResourceBusy.into()
     } else {
         error.into()
     }
@@ -191,6 +188,10 @@ fn explain(error: windows::core::Error) -> io::Error {
 impl Audio for Windows {
     fn now_ms(&self) -> u64 {
         self.start.elapsed().as_millis() as u64
+    }
+
+    fn language(&self) -> Language {
+        Language::of_windows()
     }
 
     fn devices(&self) -> io::Result<Vec<Device>> {
@@ -336,7 +337,7 @@ impl Live {
         match answer.recv_timeout(Duration::from_secs(8)) {
             Ok(Ok(())) => Ok(live),
             Ok(Err(error)) => Err(explain(error)),
-            Err(_) => Err(io::Error::other("o aparelho de som não respondeu")),
+            Err(_) => Err(io::ErrorKind::TimedOut.into()),
         }
     }
 

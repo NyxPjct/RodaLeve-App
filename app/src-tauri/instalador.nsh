@@ -3,6 +3,15 @@
 Var OldRoda
 Var OldSmoth
 
+; O instalador segue a língua do Windows, a mesma que o programa usa na primeira vez.
+!macro Say where pt en
+  ${If} $LANGUAGE = 1046
+    StrCpy ${where} "${pt}"
+  ${Else}
+    StrCpy ${where} "${en}"
+  ${EndIf}
+!macroend
+
 !macro FindOld where name
   ReadRegStr ${where} HKCU "${WINDOWSUNINSTKEY}\${name}" "UninstallString"
   ${If} ${where} != ""
@@ -17,7 +26,8 @@ Var OldSmoth
   ${If} ${where} != ""
   ${AndIf} ${FileExists} "${where}\${exe}"
     !insertmacro CheckIfAppIsRunning "${where}\${exe}" "${name}"
-    DetailPrint "Desfazendo o Modo Monstro..."
+    !insertmacro Say $0 "Desfazendo o Modo Monstro..." "Undoing Modo Monstro..."
+    DetailPrint $0
     ClearErrors
     ExecWait '"${where}\${exe}" --desfaz' $0
     ${If} ${Errors}
@@ -115,7 +125,8 @@ Var OldSmoth
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --desfaz' $0
     IfErrors undo_done
     IntCmp $0 0 undo_done
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Nem tudo voltou ao que era. Se algum jogo estiver aberto, feche e tente de novo." /SD IDCANCEL IDRETRY undo
+    !insertmacro Say $0 "Nem tudo voltou ao que era. Se algum jogo estiver aberto, feche e tente de novo." "Not everything is back to how it was. If a game is open, close it and try again."
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION $0 /SD IDCANCEL IDRETRY undo
     undo_done:
   ${EndIf}
 !macroend
